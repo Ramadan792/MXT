@@ -1,0 +1,46 @@
+# ---------------------------------------------------------------------------
+# Netlify configuration for the MXT store
+# Docs: https://docs.netlify.com/configure-builds/file-based-configuration/
+# ---------------------------------------------------------------------------
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+  # Pin the Node version Netlify builds with instead of inheriting whatever
+  # their default happens to be that month. Vite 6 needs 18.18+ / 20+ / 22+.
+  [build.environment]
+    NODE_VERSION = "22"
+
+[functions]
+  # Bundle each function with esbuild so TypeScript is compiled for us.
+  node_bundler = "esbuild"
+
+# Used by `netlify dev`: serves the API functions and proxies the Vite app.
+[dev]
+  command = "npm run dev"
+  framework = "#custom"
+  targetPort = 5173
+  port = 8888
+
+# /api/anything → Netlify Function "anything".
+# These redirects are read top to bottom, so the API rule must come before
+# the single-page-app fallback below or /api/* would be served index.html.
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/:splat"
+  status = 200
+
+# React Router style fallback: any unknown path returns index.html.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# Security headers for every response.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"

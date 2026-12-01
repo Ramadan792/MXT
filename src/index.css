@@ -1,0 +1,22 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    /* Stop iOS Safari from inflating text in landscape. */
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-mxt-black font-sans text-mxt-white antialiased;
+  }
+
+  ::selection {
+    @apply bg-mxt-red text-mxt-white;
+  }
+
+  :focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-mxt-red;
+  }
+}

@@ -1,0 +1,32 @@
+/**
+ * GET /api/health
+ *
+ * A tiny endpoint that proves the Netlify Functions folder is wired up.
+ * Later stages will add the real server logic here (orders, stock, payments).
+ *
+ * Netlify "v2" function style: export default a handler that takes a Request
+ * and returns a Response (both are built into Node 18+).
+ */
+export default async function handler(request: Request): Promise<Response> {
+  if (request.method !== 'GET') {
+    return json({ error: 'Method not allowed' }, 405)
+  }
+
+  return json({
+    ok: true,
+    service: 'mxt-api',
+    stage: 1,
+    time: new Date().toISOString(),
+  })
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      // Never cache dynamic server answers.
+      'cache-control': 'no-store',
+    },
+  })
+}
