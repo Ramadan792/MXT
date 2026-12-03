@@ -1,14 +1,14 @@
 # MXT — storefront
 
 E-commerce site for **MXT**, a Lagos streetwear cap brand. This repository is
-currently at **Stage 1: foundation only**.
+currently at **Stage 2: the showroom wall**.
 
-> What Stage 1 contains: project scaffold, Supabase schema + seed, Row Level
-> Security, a Netlify config with a functions folder, and a placeholder home
-> page that lists products read straight from Supabase.
+> Built so far: project scaffold, Supabase schema + seed + grants, Row Level
+> Security, a Netlify config with a functions folder, and the showroom wall —
+> every active cap hung on one wall, ordered by `sort_order`, with stock
+> counts and the sold-out placard.
 >
-> Not built yet (deliberately): showroom wall, cart, checkout, admin UI,
-> music player.
+> Not built yet (deliberately): cart, checkout, admin UI, music player.
 
 ---
 
@@ -54,7 +54,7 @@ titles, meta descriptions, or social previews.
 │   ├── ..._row_level_security.sql
 │   └── ..._seed_stage1.sql
 ├── src/
-│   ├── components/             # Header, ProductCard, ProductGrid
+│   ├── components/             # Header, ShowroomWall, WallPiece
 │   ├── lib/                    # supabase client, money formatting
 │   ├── types/database.ts       # shared types for every table
 │   ├── App.tsx                 # placeholder home page

@@ -1,0 +1,322 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { formatNaira } from '../lib/format'
+import { readOrder } from '../lib/checkout'
+import { whatsappChatUrl } from '../lib/whatsapp'
+
+const PAID_STATUSES = new Set([
+  'paid',
+  'packed',
+  'out_for_delivery',
+  'ready_for_pickup',
+  'delivered',
+])
+
+/**
+ * The confirmation screen after checkout: order number, how to pay, and — once
+ * the money lands — the confirmation and the address it went to.
+ *
+ * Nothing here decides that an order is paid. It asks /api/payment-status,
+ * which in turn asks the database and Paystack. The page polls while it is
+ * waiting so a transfer that arrives while the tab is open flips to confirmed
+ * on its own, without the customer refreshing.
+ *
+ * The order itself is read from sessionStorage, so it survives a reload in the
+ * tab it was placed in and nowhere else. Without it, a direct visit or an old
+ * link falls back to the "we cannot find it" screen instead of pretending.
+ */
+export default function OrderPage() {
+  const { orderNumber } = useParams()
+  const order = orderNumber ? readOrder(orderNumber) : null
+
+  const [status, setStatus] = useState(order?.status ?? 'awaiting_payment')
+  const [checking, setChecking] = useState(false)
+  const [note, setNote] = useState('')
+
+  const paid = PAID_STATUSES.has(status)
+
+  const checkPayment = useCallback(async () => {
+    if (!orderNumber) return
+    setChecking(true)
+    try {
+      const response = await fetch(`/api/payment-status?order=${encodeURIComponent(orderNumber)}`)
+      const data = (await response.json().catch(() => null)) as
+        | { status?: string; paid?: boolean }
+        | null
+
+      if (data?.status) {
+        setStatus(data.status)
+        if (data.paid) setNote('')
+        else setNote('No payment has landed on this order yet.')
+      } else {
+        setNote('Could not check right now. Try again in a moment.')
+      }
+    } catch {
+      setNote('Could not check right now. Check your connection.')
+    } finally {
+      setChecking(false)
+    }
+  }, [orderNumber])
+
+  // Poll while the order is still waiting for money.
+  useEffect(() => {
+    if (!orderNumber || paid) return
+
+    let cancelled = false
+    const tick = () => {
+      if (cancelled) return
+      void checkPayment()
+    }
+
+    tick()
+    const timer = window.setInterval(tick, 8000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [orderNumber, paid, checkPayment])
+
+  if (!order) {
+    return (
+      <main className="mx-auto max-w-xl px-4 py-20 text-center sm:py-28">
+        <h1 className="font-display text-3xl uppercase leading-none tracking-wide sm:text-4xl">
+          Order not found
+        </h1>
+        <p className="mt-4 text-sm leading-relaxed text-mxt-white/55">
+          This browser does not have the details for that order. Send us the order number on
+          WhatsApp and we will find it.
+        </p>
+        <div className="mt-8 flex flex-wrap justify-center gap-3">
+          <Link
+            to="/contact"
+            className="rounded-full bg-mxt-white px-7 py-3 text-sm font-medium text-mxt-black transition-opacity hover:opacity-85"
+          >
+            Contact us
+          </Link>
+          <Link
+            to="/shop"
+            className="rounded-full border border-mxt-white/25 px-7 py-3 text-sm transition-colors hover:border-mxt-white/60"
+          >
+            Back to the store
+          </Link>
+        </div>
+      </main>
+    )
+  }
+
+  const helpUrl = whatsappChatUrl(
+    order.whatsapp,
+    `Hi MXT, I need help with order ${order.order_number} (${formatNaira(order.total_ngn)}).`,
+  )
+
+  const account = order.payment?.account ?? null
+  const cardUrl = order.payment?.authorization_url ?? null
+  const isCard = order.payment?.channel === 'card'
+  const accountName = (account?.account_name ?? order.bank.account_name).trim()
+  const accountNameMissing = accountName === '' || accountName.toUpperCase() === 'TBD'
+  const holdUntil = new Date(order.reservation_expires_at).toLocaleTimeString('en-NG', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+
+  return (
+    <main className="mx-auto max-w-3xl px-4 py-12 sm:py-16">
+      <p className="text-[10px] uppercase tracking-[0.35em] text-mxt-red">
+        {paid ? 'Payment confirmed' : 'Order placed'}
+      </p>
+      <h1 className="mt-3 font-display text-4xl uppercase leading-none tracking-wide sm:text-5xl">
+        {order.order_number}
+      </h1>
+      <p className="mt-3 text-sm text-mxt-white/55">
+        Keep this number — it is how we find your order.
+      </p>
+
+      {paid ? (
+        <section className="mt-8 border border-mxt-white/25 bg-mxt-white/[0.04] p-6">
+          <h2 className="font-display text-lg uppercase tracking-wide">You&apos;re paid up</h2>
+          <p className="mt-2 text-xs leading-relaxed text-mxt-white/60">
+            {formatNaira(order.total_ngn)} received. Your caps are off the wall and yours.
+          </p>
+          <p className="mt-3 text-xs leading-relaxed text-mxt-white/60">
+            {order.customer_email
+              ? `Your receipt and the ${order.delivery_method === 'pickup' ? 'pickup' : 'delivery'} details are on their way to ${order.customer_email}.`
+              : 'Your delivery details go out with the next dispatch message.'}
+          </p>
+        </section>
+      ) : isCard && cardUrl ? (
+        <section className="mt-8 border border-mxt-white/15 bg-mxt-white/[0.03] p-6">
+          <h2 className="font-display text-lg uppercase tracking-wide">Card payment not finished</h2>
+          <p className="mt-2 text-xs leading-relaxed text-mxt-white/55">
+            Pay within {holdUntil}. Finish the payment on Paystack and this page updates by
+            itself.
+          </p>
+          <a
+            href={cardUrl}
+            className="mt-5 inline-block w-full bg-mxt-red px-6 py-4 text-center font-display text-sm uppercase tracking-[0.12em] text-mxt-white transition-opacity hover:opacity-90"
+          >
+            Pay {formatNaira(order.total_ngn)} with card
+          </a>
+        </section>
+      ) : (
+        <section className="mt-8 border border-mxt-white/15 bg-mxt-white/[0.03] p-6">
+          <h2 className="font-display text-lg uppercase tracking-wide">
+            Transfer {formatNaira(order.total_ngn)}
+          </h2>
+          <p className="mt-2 text-xs leading-relaxed text-mxt-white/55">
+            Transfer the exact amount to the account below. It is checked automatically — your order
+            confirms itself the moment the money lands, your caps come off the wall then, and the
+            confirmation email follows. Pay within {holdUntil}.
+          </p>
+
+          <dl className="mt-5 divide-y divide-mxt-white/10 border-y border-mxt-white/10 text-sm">
+            <div className="flex items-baseline justify-between gap-4 py-3">
+              <dt className="text-[10px] uppercase tracking-[0.25em] text-mxt-white/45">Bank</dt>
+              <dd className="text-right">{account?.bank_name || order.bank.bank_name || '—'}</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-4 py-3">
+              <dt className="text-[10px] uppercase tracking-[0.25em] text-mxt-white/45">
+                Account number
+              </dt>
+              <dd className="flex items-center gap-3 text-right font-medium tracking-wide">
+                {account?.account_number || order.bank.account_number || '—'}
+                {account?.account_number && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(account.account_number)
+                      setNote('Account number copied.')
+                    }}
+                    className="text-[9px] uppercase tracking-[0.2em] text-mxt-white/40 transition-colors hover:text-mxt-white"
+                  >
+                    Copy
+                  </button>
+                )}
+              </dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-4 py-3">
+              <dt className="text-[10px] uppercase tracking-[0.25em] text-mxt-white/45">
+                Account name
+              </dt>
+              <dd className="text-right">{accountNameMissing ? 'Confirm on WhatsApp' : accountName}</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-4 py-3">
+              <dt className="text-[10px] uppercase tracking-[0.25em] text-mxt-white/45">
+                Transfer description
+              </dt>
+              <dd className="text-right">{order.order_number}</dd>
+            </div>
+          </dl>
+
+          <button
+            type="button"
+            onClick={() => void checkPayment()}
+            disabled={checking}
+            className="mt-5 w-full bg-mxt-white px-6 py-4 font-display text-sm uppercase tracking-[0.12em] text-mxt-black transition-opacity hover:opacity-85 disabled:opacity-50"
+          >
+            {checking ? 'Checking…' : 'I have sent it'}
+          </button>
+
+          <p className="mt-3 text-[10px] uppercase leading-relaxed tracking-[0.2em] text-mxt-white/30">
+            {account
+              ? 'This account number belongs to this order only.'
+              : 'Send the receipt on WhatsApp and we will mark it paid.'}
+          </p>
+
+          {helpUrl && (
+            <a
+              href={helpUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-3 inline-block text-[10px] uppercase tracking-[0.25em] text-mxt-white/45 underline-offset-4 transition-colors hover:text-mxt-white hover:underline"
+            >
+              Payment problem? Message us
+            </a>
+          )}
+        </section>
+      )}
+
+      {note && !paid && (
+        <p className="mt-4 text-xs text-mxt-white/50" role="status">
+          {note}
+        </p>
+      )}
+
+      <section className="mt-10">
+        <h2 className="font-display text-sm uppercase tracking-[0.2em]">What you ordered</h2>
+
+        <ul className="mt-4 divide-y divide-mxt-white/10 border-y border-mxt-white/10">
+          {order.items.map((item, index) => (
+            <li key={`${item.name}-${index}`} className="flex items-center gap-4 py-3">
+              <div className="h-14 w-14 shrink-0 border border-mxt-white/10 bg-mxt-white/[0.03]">
+                {item.image && (
+                  <img
+                    src={item.image}
+                    alt={item.name}
+                    className="h-full w-full object-contain p-1"
+                  />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs uppercase tracking-wide">{item.name}</p>
+                <p className="mt-0.5 text-[11px] text-mxt-white/40">Qty {item.qty}</p>
+              </div>
+              <p className="text-xs text-mxt-white/70">
+                {formatNaira(item.unit_price_ngn * item.qty)}
+              </p>
+            </li>
+          ))}
+        </ul>
+
+        <dl className="mt-4 space-y-2 text-xs">
+          <div className="flex items-baseline justify-between">
+            <dt className="text-mxt-white/50">Subtotal</dt>
+            <dd>{formatNaira(order.subtotal_ngn)}</dd>
+          </div>
+          <div className="flex items-baseline justify-between">
+            <dt className="text-mxt-white/50">
+              {order.delivery_method === 'pickup' ? 'Pickup' : 'Delivery'}
+            </dt>
+            <dd>{order.delivery_fee_ngn === 0 ? 'Free' : formatNaira(order.delivery_fee_ngn)}</dd>
+          </div>
+          <div className="flex items-baseline justify-between border-t border-mxt-white/10 pt-3">
+            <dt className="text-[10px] uppercase tracking-[0.3em] text-mxt-white/50">
+              {paid ? 'Total paid' : 'Total'}
+            </dt>
+            <dd className="font-display text-xl tracking-wide">{formatNaira(order.total_ngn)}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section className="mt-10 border-t border-mxt-white/10 pt-6 text-xs leading-relaxed text-mxt-white/50">
+        <h2 className="font-display text-sm uppercase tracking-[0.2em] text-mxt-white">
+          {order.delivery_method === 'pickup' ? 'Pickup' : 'Delivering to'}
+        </h2>
+        <p className="mt-3">
+          {order.customer_name} · {order.customer_phone}
+        </p>
+        {order.delivery_method === 'pickup' ? (
+          <p className="mt-1">
+            {paid
+              ? 'The pickup address is in your confirmation email.'
+              : 'The pickup address comes with your confirmation email once payment lands.'}
+          </p>
+        ) : (
+          <p className="mt-1">
+            {order.delivery_address}
+            {order.delivery_state ? `, ${order.delivery_state}` : ''}
+          </p>
+        )}
+        {order.customer_email && <p className="mt-1">{order.customer_email}</p>}
+      </section>
+
+      <div className="mt-10">
+        <Link
+          to="/shop"
+          className="text-[10px] uppercase tracking-[0.25em] text-mxt-white/45 transition-colors hover:text-mxt-white"
+        >
+          ← Keep shopping
+        </Link>
+      </div>
+    </main>
+  )
+}

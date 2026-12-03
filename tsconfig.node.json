@@ -14,5 +14,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "netlify/functions"]
+  "include": ["vite.config.ts", "netlify/functions", "netlify/lib"]
 }

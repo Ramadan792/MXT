@@ -20,3 +20,16 @@
     @apply outline outline-2 outline-offset-2 outline-mxt-red;
   }
 }
+
+@layer components {
+  /* A dim overhead light on the wall, so the caps sit in a lit space
+     instead of on a flat black rectangle. */
+  .wall-surface {
+    background-image: radial-gradient(
+      120% 75% at 50% 0%,
+      rgba(242, 242, 240, 0.06),
+      rgba(242, 242, 240, 0.015) 45%,
+      transparent 70%
+    );
+  }
+}

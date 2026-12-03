@@ -21,3 +21,6 @@ npm-debug.log*
 !.vscode/extensions.json
 .idea
 *.tsbuildinfo
+
+# Chat attachments (screenshots pasted into the chat, not project files)
+.cloud-attachments

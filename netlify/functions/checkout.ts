@@ -1,0 +1,450 @@
+/**
+ * POST /api/checkout
+ *
+ * Places an order and starts its payment.
+ *
+ * The browser may say *what* it wants to buy and *how* it wants to pay, never
+ * what it costs. This function re-reads every product row, prices the bag from
+ * the database, reads the delivery fees and the payment window from `settings`,
+ * checks the stock is still there, writes the order and its line items, then
+ * asks Paystack for the way to pay:
+ *
+ *   card     → a hosted card checkout URL; the browser is sent there.
+ *   transfer → a temporary account number for this exact order and amount.
+ *              Paystack's `charge.success` webhook confirms it when the money
+ *              lands (see paystack-webhook.ts).
+ *
+ * Nothing is taken off the shelf here. `products.stock` is only decremented
+ * when the payment is confirmed (lib/confirm.ts), so an abandoned, expired or
+ * never-paid order does not eat into what is for sale.
+ *
+ * If Paystack is not configured or refuses, the order falls back to the old
+ * fixed bank details + WhatsApp proof, so the shop can still sell.
+ *
+ * Required Netlify environment variables:
+ *   SUPABASE_URL                 (or VITE_SUPABASE_URL)
+ *   SUPABASE_SERVICE_ROLE_KEY    (server only — never expose to the browser)
+ *   PAYSTACK_SECRET_KEY          (optional; without it only manual transfer works)
+ */
+import { createClient } from '@supabase/supabase-js'
+import { createCardCheckout, createTransferAccount, type TransferAccount } from '../lib/paystack'
+
+// Netlify runs functions on Node, but this project does not pull in
+// @types/node just for one file — declare the bit we use.
+declare const process: { env: Record<string, string | undefined> }
+
+type BagLine = { slug: string; qty: number }
+
+type PaymentChoice = 'card' | 'transfer'
+
+type ProductRow = {
+  id: string
+  slug: string
+  name: string
+  price_ngn: number
+  stock: number
+  is_active: boolean
+  images: string[] | null
+}
+
+const MAX_LINES = 10
+const MAX_QTY = 10
+
+export default async function handler(request: Request): Promise<Response> {
+  if (request.method !== 'POST') {
+    return json({ error: 'Method not allowed' }, 405)
+  }
+
+  let body: Record<string, unknown>
+  try {
+    const parsed: unknown = await request.json()
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Not an object')
+    }
+    body = parsed as Record<string, unknown>
+  } catch {
+    return json({ error: 'Invalid request.' }, 400)
+  }
+
+  // ---- the bag -----------------------------------------------------------
+  if (!Array.isArray(body.items) || body.items.length === 0) {
+    return json({ error: 'Your bag is empty.' }, 422)
+  }
+
+  const lines: BagLine[] = []
+  for (const entry of body.items) {
+    if (!entry || typeof entry !== 'object') {
+      return json({ error: 'Your bag has an item we cannot read. Refresh and try again.' }, 422)
+    }
+
+    const record = entry as Record<string, unknown>
+    const slug = typeof record.slug === 'string' ? record.slug.trim() : ''
+    const qty = Number(record.qty)
+
+    if (!slug || !Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) {
+      return json({ error: 'Your bag has an item we cannot price. Refresh the page and try again.' }, 422)
+    }
+
+    if (lines.some((line) => line.slug === slug)) continue
+    lines.push({ slug, qty })
+  }
+
+  if (lines.length > MAX_LINES) {
+    return json({ error: 'That is too many different caps for one order.' }, 422)
+  }
+
+  // ---- who is ordering ---------------------------------------------------
+  const name = text(body.name).slice(0, 80)
+  const phone = digits(body.phone)
+  const email = text(body.email).toLowerCase().slice(0, 254)
+  const method = body.delivery_method === 'pickup' ? 'pickup' : 'delivery'
+  const payment: PaymentChoice = body.payment_method === 'card' ? 'card' : 'transfer'
+
+  if (name.length < 2) {
+    return json({ error: 'Add the name the order is for.' }, 422)
+  }
+
+  if (phone.length < 7) {
+    return json({ error: 'Add a phone number we can reach you on.' }, 422)
+  }
+
+  // Paystack needs an address for the receipt, and the confirmation email is
+  // where the delivery details go, so it is required now.
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return json({ error: 'Add an email address for your confirmation and delivery details.' }, 422)
+  }
+
+  const state = method === 'delivery' ? text(body.delivery_state).slice(0, 60) : ''
+  const address = method === 'delivery' ? text(body.delivery_address).slice(0, 400) : ''
+
+  if (method === 'delivery' && state.length < 2) {
+    return json({ error: 'Choose the state we are delivering to.' }, 422)
+  }
+
+  if (method === 'delivery' && address.length < 8) {
+    return json({ error: 'Add the full delivery address.' }, 422)
+  }
+
+  // ---- server credentials ------------------------------------------------
+  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  const paystackKey = process.env.PAYSTACK_SECRET_KEY?.trim()
+
+  if (!url || !serviceKey) {
+    return json({ error: 'Checkout is not connected yet.' }, 503)
+  }
+
+  if (payment === 'card' && !paystackKey) {
+    return json(
+      { error: 'Card payment is not switched on yet. Pay by transfer instead.' },
+      503,
+    )
+  }
+
+  const admin = createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+
+  // ---- shop settings: fees, hold window, where to pay --------------------
+  const { data: settingRows, error: settingsError } = await admin
+    .from('settings')
+    .select('key, value')
+    .in('key', [
+      'delivery_fee_local',
+      'delivery_fee_other',
+      'local_states',
+      'reservation_minutes',
+      'bank_name',
+      'bank_account_number',
+      'bank_account_name',
+      'whatsapp',
+    ])
+
+  if (settingsError) {
+    return json({ error: 'Could not read the shop settings. Try again.' }, 500)
+  }
+
+  const settings: Record<string, string> = {}
+  for (const row of settingRows ?? []) {
+    settings[String(row.key)] = String(row.value)
+  }
+
+  const localStates = (settings.local_states ?? 'Lagos, Ogun')
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean)
+
+  const localFee = whole(settings.delivery_fee_local, 3000)
+  const otherFee = whole(settings.delivery_fee_other, 6000)
+  const holdMinutes = Math.min(180, Math.max(15, whole(settings.reservation_minutes, 30)))
+
+  const isLocal = localStates.includes(state.toLowerCase())
+  const deliveryFee = method === 'pickup' ? 0 : isLocal ? localFee : otherFee
+
+  // ---- price the bag from the database ----------------------------------
+  const { data: productRows, error: productsError } = await admin
+    .from('products')
+    .select('id, slug, name, price_ngn, stock, is_active, images')
+    .in('slug', lines.map((line) => line.slug))
+
+  if (productsError) {
+    return json({ error: 'Could not read the store. Try again.' }, 500)
+  }
+
+  const products = (productRows ?? []) as ProductRow[]
+  const priced: { product: ProductRow; qty: number }[] = []
+
+  for (const line of lines) {
+    const product = products.find((row) => row.slug === line.slug)
+
+    if (!product || product.is_active !== true) {
+      return json(
+        { error: 'One of the caps in your bag is no longer in the store. Remove it and try again.' },
+        409,
+      )
+    }
+
+    const stock = Number(product.stock)
+
+    if (stock < line.qty) {
+      return json(
+        {
+          error:
+            stock <= 0
+              ? `${product.name} just sold out. Remove it from your bag.`
+              : `Only ${stock} of ${product.name} left. Lower the quantity and try again.`,
+        },
+        409,
+      )
+    }
+
+    priced.push({ product, qty: line.qty })
+  }
+
+  let subtotal = 0
+  for (const line of priced) {
+    subtotal += Math.round(Number(line.product.price_ngn)) * line.qty
+  }
+
+  const total = subtotal + deliveryFee
+
+  // ---- write the order ---------------------------------------------------
+  // The stock check above is the only gate: the cap is taken off the shelf
+  // when the money lands, not now.
+  const reference = `MXT-${crypto.randomUUID()}`
+  const expiresAt = new Date(Date.now() + holdMinutes * 60_000).toISOString()
+
+  const orderRow = {
+    customer_name: name,
+    customer_phone: phone,
+    customer_email: email,
+    delivery_method: method,
+    delivery_state: method === 'delivery' ? state : null,
+    delivery_address: method === 'delivery' ? address : null,
+    delivery_fee_ngn: deliveryFee,
+    subtotal_ngn: subtotal,
+    total_ngn: total,
+    payment_method: payment === 'card' ? 'paystack' : 'bank_transfer',
+    reservation_expires_at: expiresAt,
+  }
+
+  const firstInsert = await admin
+    .from('orders')
+    .insert({ ...orderRow, payment_reference: reference, payment_channel: 'manual' })
+    .select('id, order_number')
+    .single()
+
+  // 42703 (Postgres) / PGRST204 (PostgREST's schema cache) both mean "that
+  // column does not exist": migration 7 has not been run yet. Transfer orders
+  // still place the old way; card orders cannot be matched to a payment
+  // without a reference, so they are refused with a message that points at
+  // transfer instead of failing at the bank page.
+  const missingPaymentColumns =
+    firstInsert.error?.code === '42703' || firstInsert.error?.code === 'PGRST204'
+
+  let inserted = firstInsert
+  if (missingPaymentColumns) {
+    if (payment === 'card') {
+      return json(
+        { error: 'Card payment is not switched on yet. Pay by transfer instead.' },
+        503,
+      )
+    }
+
+    inserted = await admin
+      .from('orders')
+      .insert(orderRow)
+      .select('id, order_number')
+      .single()
+  }
+
+  const { data: order, error: orderError } = inserted
+
+  if (orderError || !order) {
+    return json({ error: 'Could not place the order. Try again.' }, 500)
+  }
+
+  const orderId = String(order.id)
+  const orderNumber = String(order.order_number)
+
+  async function abandonOrder(): Promise<void> {
+    await admin.from('orders').delete().eq('id', orderId)
+  }
+
+  const { error: itemsError } = await admin.from('order_items')    .insert(
+      priced.map((line) => ({
+        order_id: orderId,
+      product_id: line.product.id,
+      quantity: line.qty,
+      unit_price_ngn: Math.round(Number(line.product.price_ngn)),
+    })),
+  )
+
+  if (itemsError) {
+    // Deleting the order cascades to its items, so the database is left as it
+    // was. No stock to give back — none was taken.
+    await abandonOrder()
+    return json({ error: 'Could not place the order. Try again.' }, 500)
+  }
+
+  // ---- start the payment -------------------------------------------------
+  let authorizationUrl: string | null = null
+  let account: TransferAccount | null = null
+  let channel: 'card' | 'transfer' | 'manual' = 'manual'
+
+  if (paystackKey && payment === 'card') {
+    const started = await createCardCheckout({
+      secretKey: paystackKey,
+      email,
+      amountNgn: total,
+      reference,
+      callbackUrl: `${originOf(request)}/order/${orderNumber}`,
+    })
+
+    if (!started.ok) {
+      await abandonOrder()
+      return json(
+        { error: 'Card payment could not start. Choose bank transfer instead.' },
+        502,
+      )
+    }
+
+    authorizationUrl = started.data.authorization_url
+    channel = 'card'
+  }
+
+  if (paystackKey && payment === 'transfer') {
+    const started = await createTransferAccount({
+      secretKey: paystackKey,
+      email,
+      amountNgn: total,
+      reference,
+      expiresAt,
+    })
+
+    if (started.ok) {
+      account = started.data
+      channel = 'transfer'
+    }
+    // Otherwise (Pay with Transfer not enabled on the Paystack account, or
+    // Paystack is down) we keep `manual` and show the fixed bank details.
+  }
+
+  await admin
+    .from('orders')
+    .update({
+      payment_channel: channel,
+      payment_bank_name: account?.bank_name ?? null,
+      payment_account_number: account?.account_number ?? null,
+      payment_account_name: account?.account_name ?? null,
+      payment_expires_at: account?.expires_at ?? null,
+    })
+    .eq('id', orderId)
+
+  return json(
+    {
+      ok: true,
+      order: {
+        order_number: orderNumber,
+        status: 'awaiting_payment',
+        customer_name: name,
+        customer_phone: phone,
+        customer_email: email,
+        delivery_method: method,
+        delivery_state: method === 'delivery' ? state : null,
+        delivery_address: method === 'delivery' ? address : null,
+        subtotal_ngn: subtotal,
+        delivery_fee_ngn: deliveryFee,
+        total_ngn: total,
+        reservation_expires_at: expiresAt,
+        items: priced.map((line) => ({
+          name: line.product.name,
+          qty: line.qty,
+          unit_price_ngn: Math.round(Number(line.product.price_ngn)),
+          image: line.product.images?.[0] ?? null,
+        })),
+        payment: {
+          method: payment,
+          channel,
+          reference,
+          authorization_url: authorizationUrl,
+          account,
+        },
+        bank: {
+          bank_name: account?.bank_name ?? settings.bank_name ?? '',
+          account_number: account?.account_number ?? settings.bank_account_number ?? '',
+          account_name: account?.account_name ?? settings.bank_account_name ?? '',
+        },
+        whatsapp: settings.whatsapp ?? null,
+      },
+    },
+    201,
+  )
+}
+
+function text(value: unknown): string {
+  return String(value ?? '').trim()
+}
+
+function digits(value: unknown): string {
+  return String(value ?? '')
+    .replace(/\D/g, '')
+    .slice(0, 15)
+}
+
+/** Read a settings value as a whole non-negative number. */
+function whole(value: string | undefined, fallback: number): number {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : fallback
+}
+
+/**
+ * Where to send the customer back to after paying. The browser sends its own
+ * origin, which is the right answer on the live domain and on localhost; the
+ * environment is the fallback when a request arrives without one.
+ */
+function originOf(request: Request): string {
+  const origin = request.headers.get('origin')
+  if (origin && /^https?:\/\//.test(origin)) return origin.replace(/\/+$/, '')
+
+  const referer = request.headers.get('referer')
+  if (referer) {
+    try {
+      return new URL(referer).origin
+    } catch {
+      // fall through
+    }
+  }
+
+  return (process.env.URL ?? 'https://mxt.store').replace(/\/+$/, '')
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+    },
+  })
+}
