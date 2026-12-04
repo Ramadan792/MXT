@@ -150,7 +150,8 @@ update public.products
   set drop_name = 'MXT First Edition'
   where drop_name is null or btrim(drop_name) = '';
 
-create index if not exists products_drop_name_idx on public.products (drop_name);-- ===========================================================================
+create index if not exists products_drop_name_idx on public.products (drop_name);
+-- ===========================================================================
 -- MXT store — drops table
 -- ===========================================================================
 -- A drop is a named collection of products (e.g. "MXT First Edition").
@@ -173,6 +174,9 @@ create policy "drops are readable by everyone"
   for select
   to anon, authenticated
   using (true);
+
+-- Public read (catalog may list drops).
+grant select on public.drops to anon, authenticated;
 
 -- Writes go through the service role only (owner desk).
 revoke insert, update, delete on public.drops from anon, authenticated;

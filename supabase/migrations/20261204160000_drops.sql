@@ -22,6 +22,9 @@ create policy "drops are readable by everyone"
   to anon, authenticated
   using (true);
 
+-- Public read (catalog may list drops).
+grant select on public.drops to anon, authenticated;
+
 -- Writes go through the service role only (owner desk).
 revoke insert, update, delete on public.drops from anon, authenticated;
 
