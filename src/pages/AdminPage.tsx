@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { useAuth } from '../lib/authContext'
 import { formatNaira } from '../lib/format'
 import { statusLabel } from '../lib/orderStatus'
@@ -137,22 +137,7 @@ export default function AdminPage() {
   }
 
   if (state === 'denied') {
-    return (
-      <main className="mx-auto max-w-xl px-4 py-20 text-center sm:py-28">
-        <h1 className="font-display text-4xl uppercase leading-none tracking-wide">Order desk</h1>
-        <p className="mt-4 text-sm leading-relaxed text-mxt-white/55">
-          {user
-            ? 'This page is for the shop owner. Sign in with the owner account.'
-            : 'Sign in with the owner account to open the order desk.'}
-        </p>
-        <Link
-          to="/account"
-          className="mt-8 inline-block rounded-full bg-mxt-white px-7 py-3 text-sm font-medium text-mxt-black transition-opacity hover:opacity-85"
-        >
-          Go to account
-        </Link>
-      </main>
-    )
+    return <Navigate to="/" replace />
   }
 
   return (
