@@ -30,6 +30,8 @@ export type PlacedOrderPayment = {
   authorization_url: string | null
   /** Present for transfer: this order's own account number. */
   account: TransferAccount | null
+  /** True while payments run on a test key: money is not moving automatically. */
+  test_mode?: boolean
 }
 
 export type PlacedOrder = {

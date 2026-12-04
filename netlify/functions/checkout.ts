@@ -129,6 +129,10 @@ export default async function handler(request: Request): Promise<Response> {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
   const paystackKey = process.env.PAYSTACK_SECRET_KEY?.trim()
+  // Only a live key can move real money. In test mode (or with no key at all)
+  // we never hand out a Paystack temporary account — the customer pays straight
+  // to the shop's own Sterling account below, so the money actually lands there.
+  const livePaystack = !!paystackKey && paystackKey.startsWith('sk_live_')
 
   if (!url || !serviceKey) {
     return json({ error: 'Checkout is not connected yet.' }, 503)
@@ -333,7 +337,7 @@ export default async function handler(request: Request): Promise<Response> {
     channel = 'card'
   }
 
-  if (paystackKey && payment === 'transfer') {
+  if (livePaystack && payment === 'transfer') {
     const started = await createTransferAccount({
       secretKey: paystackKey,
       email,
@@ -389,6 +393,7 @@ export default async function handler(request: Request): Promise<Response> {
           reference,
           authorization_url: authorizationUrl,
           account,
+          test_mode: !livePaystack,
         },
         bank: {
           bank_name: account?.bank_name ?? settings.bank_name ?? '',

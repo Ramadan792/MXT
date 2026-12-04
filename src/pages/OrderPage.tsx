@@ -162,10 +162,18 @@ export default function OrderPage() {
           <h2 className="font-display text-lg uppercase tracking-wide">
             Transfer {formatNaira(order.total_ngn)}
           </h2>
+          {order.payment?.test_mode && (
+            <p className="mt-2 border border-mxt-red/40 bg-mxt-red/10 px-3 py-2 text-[11px] uppercase tracking-[0.15em] text-mxt-red">
+              Test mode — payments are not live yet. Send the exact amount to the Sterling account
+              below and message us on WhatsApp with your receipt; we will mark it paid and email your
+              details.
+            </p>
+          )}
           <p className="mt-2 text-xs leading-relaxed text-mxt-white/55">
-            Transfer the exact amount to the account below. It is checked automatically — your order
-            confirms itself the moment the money lands, your caps come off the wall then, and the
-            confirmation email follows. Pay within {holdUntil}.
+            {account
+              ? 'Transfer the exact amount to the account below. It is checked automatically — your order confirms itself the moment the money lands, your caps come off the wall then, and the confirmation email follows.'
+              : 'Transfer the exact amount to the Sterling account below. It is not checked automatically in this mode — send us the receipt on WhatsApp and we will mark the order paid, drop your caps and email your details.'}{' '}
+            Pay within {holdUntil}.
           </p>
 
           <dl className="mt-5 divide-y divide-mxt-white/10 border-y border-mxt-white/10 text-sm">

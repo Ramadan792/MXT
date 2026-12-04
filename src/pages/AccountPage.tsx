@@ -15,6 +15,10 @@ function readableError(message: string): string {
     return 'Google sign-in is not switched on yet. Use email and password for now.'
   if (text.includes('unable to validate email')) return 'Check the email address and try again.'
   if (text.includes('email not confirmed')) return 'Confirm your email first — the link is in your inbox.'
+  // Supabase's own mailer throttles hard (a few mails an hour per project), and
+  // its wording is not something a customer can act on.
+  if (text.includes('rate limit') || text.includes('429'))
+    return 'Too many sign-up emails have gone out in the last hour. Wait a few minutes and try again — or sign in with Google.'
   return message
 }
 
