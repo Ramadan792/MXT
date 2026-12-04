@@ -22,7 +22,7 @@ const emptyDraft: ProductDraft = {
   name: '',
   price_ngn: '15000',
   stock: '0',
-  drop_name: 'MXT First Edition',
+  drop_name: '',
   drop_type: 'limited',
   is_active: true,
   images: [],
@@ -145,6 +145,10 @@ export default function AdminProductsPage() {
         )
         setNewDropName('')
         setNote(`Drop “${data.drop.name}” created.`)
+        await loadDrops()
+      } else {
+        setNote('Drop created, but the server did not return it. Refreshing…')
+        await loadDrops()
       }
     } catch {
       setNote('Could not reach the server.')
@@ -559,7 +563,7 @@ export default function AdminProductsPage() {
                   <div className="min-w-0 flex-1">
                     <p className="font-display text-lg uppercase tracking-wide">{product.name}</p>
                     <p className="text-[11px] text-mxt-white/45">
-                      {product.slug} · {product.drop_type} · sort {product.sort_order}
+                      {product.slug} · {product.drop_name || 'MXT First Edition'} · {product.drop_type} · sort {product.sort_order}
                     </p>
                   </div>
                   <div className="text-right">
