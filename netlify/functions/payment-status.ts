@@ -52,11 +52,16 @@ export default async function handler(request: Request): Promise<Response> {
   const read = async () => {
     const { data } = await admin
       .from('orders')
-      .select('status, payment_reference, payment_channel')
+      .select('status, payment_reference, payment_channel, confirmation_email_sent_at')
       .eq('order_number', orderNumber)
       .limit(1)
     return (data ?? [])[0] as
-      | { status: string; payment_reference: string | null; payment_channel: string | null }
+      | {
+          status: string
+          payment_reference: string | null
+          payment_channel: string | null
+          confirmation_email_sent_at: string | null
+        }
       | undefined
   }
 
@@ -67,15 +72,19 @@ export default async function handler(request: Request): Promise<Response> {
 
   const paystackKey = process.env.PAYSTACK_SECRET_KEY?.trim()
 
+  // A paid order with no receipt stamp: send it now. Safe to call repeatedly,
+  // because confirmPaidOrder stamps the order after a successful send.
+  const mail = { apiKey: process.env.BREVO_API_KEY, from: process.env.ORDERS_FROM_EMAIL }
+
+  if (PAID_STATUSES.has(order.status) && !order.confirmation_email_sent_at) {
+    await confirmPaidOrder(admin, { orderNumber }, mail)
+  }
+
   if (order.status === 'awaiting_payment' && order.payment_reference && paystackKey) {
     const verified = await verifyTransaction(paystackKey, order.payment_reference)
 
     if (verified.ok && verified.data.status === 'success') {
-      await confirmPaidOrder(
-        admin,
-        { orderNumber },
-        { apiKey: process.env.BREVO_API_KEY, from: process.env.ORDERS_FROM_EMAIL },
-      )
+      await confirmPaidOrder(admin, { orderNumber }, mail)
       order = (await read()) ?? order
     }
   }

@@ -55,7 +55,12 @@ export async function sendOrderConfirmation(
   order: EmailOrder,
   options: { apiKey: string | undefined; from: string | undefined },
 ): Promise<boolean> {
-  if (!options.apiKey) return false
+  if (!options.apiKey) {
+    // Surfaces in the Netlify function log: the usual cause is BREVO_API_KEY
+    // only being set locally and not in the site's environment variables.
+    console.error('order email not sent: BREVO_API_KEY is not set')
+    return false
+  }
   if (!order.customerEmail) return false
 
   const to = order.customerEmail
@@ -81,11 +86,18 @@ export async function sendOrderConfirmation(
         textContent: textBody(order),
       }),
     })
-  } catch {
+  } catch (error) {
+    console.error('order email failed: could not reach Brevo', error)
     return false
   }
 
-  return response.ok
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '')
+    console.error(`order email failed: ${response.status} ${detail.slice(0, 300)}`)
+    return false
+  }
+
+  return true
 }
 
 function money(amount: number): string {

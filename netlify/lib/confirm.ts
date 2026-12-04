@@ -36,6 +36,7 @@ type OrderRow = {
   subtotal_ngn: number
   delivery_fee_ngn: number
   total_ngn: number
+  confirmation_email_sent_at: string | null
 }
 
 type ItemRow = {
@@ -61,7 +62,7 @@ export async function confirmPaidOrder(
   let query = admin
     .from('orders')
     .select(
-      'id, order_number, status, customer_name, customer_email, delivery_method, delivery_state, delivery_address, subtotal_ngn, delivery_fee_ngn, total_ngn',
+      'id, order_number, status, customer_name, customer_email, delivery_method, delivery_state, delivery_address, subtotal_ngn, delivery_fee_ngn, total_ngn, confirmation_email_sent_at',
     )
     .limit(1)
 
@@ -77,11 +78,21 @@ export async function confirmPaidOrder(
   if (!order) return { ok: false, reason: 'not_found' }
 
   if (order.status !== 'awaiting_payment') {
+    const paid = order.status !== 'expired' && order.status !== 'cancelled'
+
+    // A paid order whose receipt never went out — the mail key was missing, or
+    // Brevo was down at the time — gets another try whenever it is looked up
+    // again. The stamp means a receipt still cannot go out twice.
+    const emailed =
+      paid && !order.confirmation_email_sent_at
+        ? await emailDeliveryDetails(admin, order, mail)
+        : false
+
     return {
       ok: true,
       orderNumber: order.order_number,
-      alreadyPaid: order.status !== 'expired' && order.status !== 'cancelled',
-      emailed: false,
+      alreadyPaid: paid,
+      emailed,
       stockShortfall: false,
     }
   }
