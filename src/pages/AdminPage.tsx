@@ -163,6 +163,9 @@ export default function AdminPage() {
           <h1 className="mt-2 font-display text-4xl uppercase leading-none tracking-wide sm:text-5xl">
             Order desk
           </h1>
+          <Link to="/admin/products" className="mt-3 inline-block text-[10px] uppercase tracking-[0.2em] text-mxt-white/60 hover:text-mxt-white">
+            Product desk →
+          </Link>
         </div>
 
         <div className="flex flex-wrap gap-2">

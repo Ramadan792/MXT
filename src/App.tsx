@@ -15,6 +15,7 @@ import CheckoutPage from './pages/CheckoutPage'
 import OrderPage from './pages/OrderPage'
 import AccountPage from './pages/AccountPage'
 import AdminPage from './pages/AdminPage'
+import AdminProductsPage from './pages/AdminProductsPage'
 
 export default function App() {
   return (
@@ -35,6 +36,7 @@ export default function App() {
               <Route path="/order/:orderNumber" element={<OrderPage />} />
               <Route path="/account" element={<AccountPage />} />
               <Route path="/admin" element={<AdminPage />} />
+              <Route path="/admin/products" element={<AdminProductsPage />} />
             </Routes>
           </div>
 
