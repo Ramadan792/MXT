@@ -63,24 +63,28 @@ drop policy if exists "products_owner_all" on public.products;
 drop policy if exists "settings_owner_all" on public.settings;
 drop policy if exists "email_signups_owner_read" on public.email_signups;
 
+drop policy if exists "orders_owner_read" on public.orders;
 create policy "orders_owner_read"
   on public.orders
   for select
   to authenticated
   using (public.is_owner());
 
+drop policy if exists "orders_self_read" on public.orders;
 create policy "orders_self_read"
   on public.orders
   for select
   to authenticated
   using (user_id is not null and user_id = auth.uid());
 
+drop policy if exists "order_items_owner_read" on public.order_items;
 create policy "order_items_owner_read"
   on public.order_items
   for select
   to authenticated
   using (public.is_owner());
 
+drop policy if exists "order_items_self_read" on public.order_items;
 create policy "order_items_self_read"
   on public.order_items
   for select
@@ -95,18 +99,21 @@ create policy "order_items_self_read"
     )
   );
 
+drop policy if exists "products_owner_read" on public.products;
 create policy "products_owner_read"
   on public.products
   for select
   to authenticated
   using (public.is_owner());
 
+drop policy if exists "settings_owner_read" on public.settings;
 create policy "settings_owner_read"
   on public.settings
   for select
   to authenticated
   using (public.is_owner());
 
+drop policy if exists "email_signups_owner_read" on public.email_signups;
 create policy "email_signups_owner_read"
   on public.email_signups
   for select
