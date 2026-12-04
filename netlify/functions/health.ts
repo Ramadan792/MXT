@@ -7,6 +7,8 @@
  * Netlify "v2" function style: export default a handler that takes a Request
  * and returns a Response (both are built into Node 18+).
  */
+declare const process: { env: Record<string, string | undefined> }
+
 export default async function handler(request: Request): Promise<Response> {
   if (request.method !== 'GET') {
     return json({ error: 'Method not allowed' }, 405)
