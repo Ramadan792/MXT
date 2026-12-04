@@ -8,9 +8,10 @@ currently at **Stage 2: the showroom wall**.
 > every active cap hung on one wall, ordered by `sort_order`, with stock
 > counts and the sold-out placard.
 >
-> Music: the loop plays from `public/music/mxt-theme.mp3` (change `TRACK_SRC` in
-> `src/components/MusicPlayer.tsx` to point elsewhere). If the file is missing,
-> the mute button simply does not appear.
+> Music: a playlist of the tracks in `public/music/` (listed in `TRACKS` inside
+> `src/components/MusicPlayer.tsx`). They play in order and loop, with a mute
+> button that remembers the choice. If none of the files are there, the mute
+> button simply does not appear.
 
 ---
 
