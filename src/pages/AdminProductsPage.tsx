@@ -10,6 +10,7 @@ type ProductDraft = {
   name: string
   price_ngn: string
   stock: string
+  drop_name: string
   drop_type: DropType
   is_active: boolean
   images: string[]
@@ -21,6 +22,7 @@ const emptyDraft: ProductDraft = {
   name: '',
   price_ngn: '15000',
   stock: '0',
+  drop_name: 'MXT First Edition',
   drop_type: 'limited',
   is_active: true,
   images: [],
@@ -38,6 +40,7 @@ function draftFromProduct(product: Product): ProductDraft {
     name: product.name,
     price_ngn: String(product.price_ngn),
     stock: String(product.stock),
+    drop_name: product.drop_name ?? 'MXT First Edition',
     drop_type: product.drop_type,
     is_active: product.is_active,
     images: product.images ?? [],
@@ -51,6 +54,7 @@ function draftToPayload(draft: ProductDraft) {
     name: draft.name,
     price_ngn: Number(draft.price_ngn),
     stock: Number(draft.stock),
+    drop_name: draft.drop_name,
     drop_type: draft.drop_type,
     is_active: draft.is_active,
     images: draft.images,
@@ -297,6 +301,24 @@ export default function AdminProductsPage() {
               />
             </label>
           </div>
+
+          <label className="block">
+            <span className="text-[10px] uppercase tracking-[0.2em] text-mxt-white/45">Drop name</span>
+            <input
+              type="text"
+              list="drop-name-options"
+              value={draft.drop_name}
+              onChange={(event) => setDraft((current) => ({ ...current, drop_name: event.target.value }))}
+              className="mt-1 w-full border border-mxt-white/20 bg-transparent px-3 py-2 text-sm"
+              required
+            />
+            <datalist id="drop-name-options">
+              {Array.from(new Set(products.map((p) => p.drop_name).filter(Boolean))).map((name) => (
+                <option key={name} value={name} />
+              ))}
+              <option value="MXT First Edition" />
+            </datalist>
+          </label>
 
           <div className="grid grid-cols-2 gap-3">
             <label className="block">

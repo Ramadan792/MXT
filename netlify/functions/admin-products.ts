@@ -32,6 +32,7 @@ type ProductInput = {
   name?: string
   price_ngn?: number
   stock?: number
+  drop_name?: string
   drop_type?: 'limited' | 'restockable'
   is_active?: boolean
   images?: string[]
@@ -83,6 +84,11 @@ function validateProduct(input: ProductInput, partial: boolean): string | null {
   if (input.drop_type !== undefined && input.drop_type !== 'limited' && input.drop_type !== 'restockable') {
     return 'Drop type must be limited or restockable.'
   }
+  if (input.drop_name !== undefined) {
+    if (typeof input.drop_name !== 'string' || !input.drop_name.trim()) {
+      return 'Drop name cannot be empty.'
+    }
+  }
   if (input.is_active !== undefined && typeof input.is_active !== 'boolean') {
     return 'Active flag must be true or false.'
   }
@@ -105,6 +111,7 @@ function toRow(input: ProductInput): Record<string, unknown> {
   if (input.price_ngn !== undefined) row.price_ngn = input.price_ngn
   if (input.stock !== undefined) row.stock = input.stock
   if (input.drop_type !== undefined) row.drop_type = input.drop_type
+  if (input.drop_name !== undefined) row.drop_name = input.drop_name.trim()
   if (input.is_active !== undefined) row.is_active = input.is_active
   if (input.images !== undefined) row.images = input.images
   if (input.sort_order !== undefined) row.sort_order = input.sort_order

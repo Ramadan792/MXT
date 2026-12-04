@@ -32,6 +32,7 @@ export type Product = {
   name: string
   price_ngn: number
   stock: number
+  drop_name: string
   drop_type: DropType
   is_active: boolean
   images: string[]
@@ -100,6 +101,7 @@ export type Database = {
           price_ngn: number
           stock?: number
           drop_type?: DropType
+          drop_name?: string
           is_active?: boolean
           images?: string[]
           sort_order?: number
@@ -113,6 +115,7 @@ export type Database = {
           price_ngn?: number
           stock?: number
           drop_type?: DropType
+          drop_name?: string
           is_active?: boolean
           images?: string[]
           sort_order?: number

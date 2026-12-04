@@ -4,7 +4,6 @@ import ProductGrid from '../components/ProductGrid'
 import QuickView from '../components/QuickView'
 import ShowroomWall from '../components/ShowroomWall'
 import { useProducts } from '../hooks/useProducts'
-import { CURRENT_DROP_NAME, isDropType } from '../lib/drops'
 import type { Product } from '../types/database'
 
 /**
@@ -18,10 +17,10 @@ export default function ShopPage() {
   const [params] = useSearchParams()
   const [quickView, setQuickView] = useState<Product | null>(null)
   const drop = params.get('drop')
-  const activeDrop = isDropType(drop) ? drop : null
+  const activeDrop = drop ? decodeURIComponent(drop) : null
 
   const list = activeDrop
-    ? products.filter((product) => product.drop_type === activeDrop)
+    ? products.filter((product) => product.drop_name === activeDrop)
     : products
 
   return (
@@ -29,7 +28,7 @@ export default function ShopPage() {
       <div className="mb-8 border-b border-mxt-white/10 pb-4">
         {activeDrop && (
           <p className="text-[10px] uppercase tracking-[0.4em] text-mxt-red">
-            {CURRENT_DROP_NAME}
+            {activeDrop}
           </p>
         )}
         <h1

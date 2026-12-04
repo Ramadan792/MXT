@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useProducts } from '../hooks/useProducts'
-import { CURRENT_DROP_NAME, DROP_BLURB, DROP_LABEL, DROP_ORDER } from '../lib/drops'
+import { DROP_BLURB, DROP_LABEL } from '../lib/drops'
 
 /**
  * Catalog — the categorized view. Products are grouped by drop and shown as
@@ -10,10 +10,14 @@ import { CURRENT_DROP_NAME, DROP_BLURB, DROP_LABEL, DROP_ORDER } from '../lib/dr
 export default function CatalogPage() {
   const { products, loadState, errorMessage } = useProducts()
 
-  const groups = DROP_ORDER.map((type) => ({
-    type,
-    items: products.filter((product) => product.drop_type === type),
-  })).filter((group) => group.items.length > 0)
+  const dropNames = Array.from(
+    new Set(products.map((product) => product.drop_name).filter(Boolean)),
+  )
+  const groups = dropNames.map((name) => {
+    const items = products.filter((product) => product.drop_name === name)
+    const type = items[0]?.drop_type ?? 'limited'
+    return { name, type, items }
+  })
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-10 sm:py-14">
@@ -48,8 +52,8 @@ export default function CatalogPage() {
             const cover = group.items.find((item) => item.images[0])?.images[0]
             return (
               <Link
-                key={group.type}
-                to={`/shop?drop=${group.type}`}
+                key={group.name}
+                to={`/shop?drop=${encodeURIComponent(group.name)}`}
                 className="group relative block aspect-[4/3] overflow-hidden border border-mxt-white/10 bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.06),transparent_70%)]"
               >
                 {cover && (
@@ -70,7 +74,7 @@ export default function CatalogPage() {
                       {group.items.length} styles
                     </p>
                     <h2 className="mt-1 font-display text-3xl uppercase leading-none tracking-wide">
-                      {CURRENT_DROP_NAME}
+                      {group.name}
                     </h2>
                     <p className="mt-1 text-xs text-mxt-white/55">
                       {DROP_LABEL[group.type]} · {DROP_BLURB[group.type]}
