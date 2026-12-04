@@ -7,6 +7,7 @@ import { saveOrder } from '../lib/checkout'
 import type { PlacedOrder } from '../lib/checkout'
 import { NIGERIAN_STATES } from '../lib/states'
 import { supabase } from '../lib/supabase'
+import { authHeaders } from '../lib/ordersApi'
 
 type DeliveryMethod = 'delivery' | 'pickup'
 type PaymentMethod = 'card' | 'transfer'
@@ -128,7 +129,10 @@ export default function CheckoutPage() {
     try {
       const response = await fetch('/api/checkout', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          ...(await authHeaders()),
+        },
         body: JSON.stringify({
           items: items.map((item) => ({ slug: item.slug, qty: item.qty })),
           name: form.name.trim(),

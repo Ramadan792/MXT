@@ -230,3 +230,146 @@ function htmlBody(order: EmailOrder): string {
   </body>
 </html>`
 }
+
+/**
+ * The short mail that goes out when the owner moves an order along:
+ * packed, on its way, ready to collect, delivered — or cancelled.
+ *
+ * Same sender and same shape as the receipt, so a customer sees one thread of
+ * mail from MXT instead of a receipt and then silence.
+ */
+export type StatusEmail =
+  | 'packed'
+  | 'out_for_delivery'
+  | 'ready_for_pickup'
+  | 'delivered'
+  | 'cancelled'
+  | 'refunded'
+
+const STATUS_COPY: Record<StatusEmail, { subject: string; headline: string; line: string }> = {
+  packed: {
+    subject: 'is packed',
+    headline: 'Packed and waiting',
+    line: 'Your caps are bagged and labelled. The next message is the one that says they are moving.',
+  },
+  out_for_delivery: {
+    subject: 'is on its way',
+    headline: 'On the way to you',
+    line: 'Your caps are with the rider. Keep the phone on this order to hand — they will call.',
+  },
+  ready_for_pickup: {
+    subject: 'is ready to collect',
+    headline: 'Ready to collect',
+    line: 'Come for it whenever you like. Bring this order number with you.',
+  },
+  delivered: {
+    subject: 'is delivered',
+    headline: 'Delivered',
+    line: 'That is your order closed. Wear it out.',
+  },
+  cancelled: {
+    subject: 'was cancelled',
+    headline: 'Order cancelled',
+    line: 'This order has been cancelled. If that is a surprise, message us and we will sort it.',
+  },
+  refunded: {
+    subject: 'was refunded',
+    headline: 'Refunded',
+    line: 'The money for this order has been returned to you. Your bank may take a day or two to show it.',
+  },
+}
+
+export async function sendStatusUpdate(
+  order: EmailOrder,
+  status: StatusEmail,
+  options: { apiKey: string | undefined; from: string | undefined },
+): Promise<boolean> {
+  if (!options.apiKey) {
+    console.error('status email not sent: BREVO_API_KEY is not set')
+    return false
+  }
+  if (!order.customerEmail) return false
+
+  const copy = STATUS_COPY[status]
+  const sender = parseSender(options.from)
+  const showsPickup = status === 'ready_for_pickup' && order.pickupAddress
+
+  const lines = [
+    `MXT — order ${order.orderNumber} ${copy.subject}.`,
+    '',
+    copy.line,
+    '',
+    order.orderNumber,
+    ...itemLines(order),
+    '',
+    showsPickup ? `Pickup from: ${order.pickupAddress}` : deliveryBlock(order),
+    order.whatsapp ? `Questions: WhatsApp +234${order.whatsapp.replace(/^0+/, '')}` : '',
+    '',
+    'MXT',
+  ].filter((line) => line !== '')
+
+  let response: Response
+  try {
+    response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': options.apiKey,
+        'content-type': 'application/json',
+        accept: 'application/json',
+      },
+      body: JSON.stringify({
+        sender,
+        replyTo: sender,
+        to: [{ email: order.customerEmail, name: order.customerName }],
+        subject: `Order ${order.orderNumber} ${copy.subject} — MXT`,
+        htmlContent: `<!doctype html>
+<html>
+  <body style="margin:0;padding:0;background:#0B0B0C;">
+    <div style="max-width:560px;margin:0 auto;padding:32px 24px;background:#0B0B0C;color:#F2F2F0;font-family:Helvetica,Arial,sans-serif;">
+      <p style="margin:0 0 8px;font-size:11px;letter-spacing:3px;text-transform:uppercase;color:#D6141E;">MXT</p>
+      <h1 style="margin:0 0 8px;font-size:26px;letter-spacing:1px;text-transform:uppercase;">${escape(
+        copy.headline,
+      )}</h1>
+      <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:rgba(242,242,240,0.7);">${escape(
+        copy.line,
+      )}</p>
+      <p style="margin:0 0 6px;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:rgba(242,242,240,0.45);">Order</p>
+      <p style="margin:0 0 18px;font-size:18px;letter-spacing:1px;">${escape(order.orderNumber)}</p>
+      <p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:rgba(242,242,240,0.75);">${itemLines(
+        order,
+      )
+        .map((line) => escape(line))
+        .join('<br />')}</p>
+      <p style="margin:0 0 8px;font-size:10px;letter-spacing:2px;text-transform:uppercase;color:rgba(242,242,240,0.45);">${
+        showsPickup ? 'Pickup from' : order.deliveryMethod === 'pickup' ? 'Pickup' : 'Delivering to'
+      }</p>
+      <p style="margin:0;font-size:14px;line-height:1.6;">${escape(
+        showsPickup ? (order.pickupAddress as string) : deliveryBlock(order),
+      )}</p>
+      ${
+        order.whatsapp
+          ? `<p style="margin:24px 0 0;font-size:13px;color:rgba(242,242,240,0.6);">Questions? WhatsApp <a href="https://wa.me/234${order.whatsapp.replace(
+              /^0+/,
+              '',
+            )}" style="color:#F2F2F0;">+234${order.whatsapp.replace(/^0+/, '')}</a></p>`
+          : ''
+      }
+    </div>
+  </body>
+</html>`,
+        textContent: lines.join('\n'),
+      }),
+    })
+  } catch (error) {
+    console.error('status email failed: could not reach Brevo', error)
+    return false
+  }
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '')
+    console.error(`status email failed: ${response.status} ${detail.slice(0, 300)}`)
+    return false
+  }
+
+  return true
+}

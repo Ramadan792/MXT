@@ -54,6 +54,8 @@ export type Order = {
   subtotal_ngn: number
   total_ngn: number
   payment_method: PaymentMethod
+  /** The account that placed the order; null for a guest checkout. */
+  user_id: string | null
   paid_at: string | null
   reservation_expires_at: string | null
   created_at: string
@@ -135,6 +137,7 @@ export type Database = {
           subtotal_ngn?: number
           total_ngn?: number
           payment_method?: PaymentMethod
+          user_id?: string | null
           paid_at?: string | null
           reservation_expires_at?: string | null
           created_at?: string
@@ -154,6 +157,7 @@ export type Database = {
           subtotal_ngn?: number
           total_ngn?: number
           payment_method?: PaymentMethod
+          user_id?: string | null
           paid_at?: string | null
           reservation_expires_at?: string | null
           created_at?: string

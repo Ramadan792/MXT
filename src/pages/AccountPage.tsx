@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { displayNameOf, readableAuthError as readableError, useAuth } from '../lib/authContext'
+import { formatNaira } from '../lib/format'
+import { fetchMyOrders } from '../lib/ordersApi'
+import type { MyOrder } from '../lib/ordersApi'
+import { statusLabel } from '../lib/orderStatus'
 
 const fieldClass =
   'w-full rounded-md border border-mxt-white/15 bg-transparent px-4 py-3.5 text-sm text-mxt-white placeholder:text-mxt-white/40 transition-colors focus:border-mxt-white/50 focus:outline-none'
@@ -32,6 +36,30 @@ export default function AccountPage() {
 
   const [nameDraft, setNameDraft] = useState('')
   const [nameNotice, setNameNotice] = useState('')
+
+  const [orders, setOrders] = useState<MyOrder[]>([])
+  const [ordersLoading, setOrdersLoading] = useState(true)
+
+  useEffect(() => {
+    if (!user) {
+      setOrders([])
+      setOrdersLoading(false)
+      return
+    }
+
+    let cancelled = false
+    setOrdersLoading(true)
+
+    void fetchMyOrders().then((list) => {
+      if (cancelled) return
+      setOrders(list)
+      setOrdersLoading(false)
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [user])
 
   // Google hands failures back in the URL fragment, not to our call.
   useEffect(() => {
@@ -218,6 +246,50 @@ export default function AccountPage() {
             </div>
             {nameNotice && <p className="mt-2 text-xs text-mxt-white/50">{nameNotice}</p>}
           </form>
+        </section>
+
+        <section className="mt-6 rounded-lg border border-mxt-white/12 p-6 sm:p-8">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="font-display text-sm uppercase tracking-[0.2em]">Your orders</h2>
+            {orders.length > 0 && (
+              <span className="text-[10px] uppercase tracking-[0.25em] text-mxt-white/35">
+                {orders.length}
+              </span>
+            )}
+          </div>
+
+          {ordersLoading ? (
+            <p className="mt-4 text-xs text-mxt-white/40">Loading your orders…</p>
+          ) : orders.length === 0 ? (
+            <p className="mt-4 text-xs leading-relaxed text-mxt-white/45">
+              Nothing on this account yet. Orders placed while signed in show up here.
+            </p>
+          ) : (
+            <ul className="mt-4 divide-y divide-mxt-white/10">
+              {orders.map((order) => (
+                <li key={order.order_number}>
+                  <Link
+                    to={`/order/${order.order_number}`}
+                    className="flex items-baseline justify-between gap-4 py-3 transition-colors hover:text-mxt-red"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs uppercase tracking-wide">{order.order_number}</p>
+                      <p className="mt-0.5 text-[10px] uppercase tracking-[0.2em] text-mxt-white/40">
+                        {new Date(order.created_at).toLocaleDateString('en-NG', {
+                          day: 'numeric',
+                          month: 'short',
+                        })}{' '}
+                        · {statusLabel(order.status)}
+                      </p>
+                    </div>
+                    <p className="shrink-0 text-xs text-mxt-white/70">
+                      {formatNaira(order.total_ngn)}
+                    </p>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         {error && (

@@ -291,6 +291,30 @@ export default async function handler(request: Request): Promise<Response> {
   const orderId = String(order.id)
   const orderNumber = String(order.order_number)
 
+  // Tie the order to the account that placed it, using the token the browser
+  // already holds. A guest checkout keeps working — it just has no user_id, and
+  // then only the order number in that tab can find it.
+  const authHeader = request.headers.get('authorization') ?? ''
+  const token = authHeader.toLowerCase().startsWith('bearer ')
+    ? authHeader.slice(7).trim()
+    : ''
+
+  if (token) {
+    const { data: authUser } = await admin.auth.getUser(token)
+    if (authUser?.user) {
+      // A separate update so a database without migration 9 still places the
+      // order: an unknown column here is logged, never fatal.
+      const { error: linkError } = await admin
+        .from('orders')
+        .update({ user_id: authUser.user.id })
+        .eq('id', orderId)
+
+      if (linkError) {
+        console.error('order was not linked to its account:', linkError.message)
+      }
+    }
+  }
+
   async function abandonOrder(): Promise<void> {
     await admin.from('orders').delete().eq('id', orderId)
   }

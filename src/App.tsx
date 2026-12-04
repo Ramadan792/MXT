@@ -13,6 +13,7 @@ import PolicyPage from './pages/PolicyPage'
 import CheckoutPage from './pages/CheckoutPage'
 import OrderPage from './pages/OrderPage'
 import AccountPage from './pages/AccountPage'
+import AdminPage from './pages/AdminPage'
 
 export default function App() {
   return (
@@ -32,6 +33,7 @@ export default function App() {
               <Route path="/checkout" element={<CheckoutPage />} />
               <Route path="/order/:orderNumber" element={<OrderPage />} />
               <Route path="/account" element={<AccountPage />} />
+              <Route path="/admin" element={<AdminPage />} />
             </Routes>
           </div>
 

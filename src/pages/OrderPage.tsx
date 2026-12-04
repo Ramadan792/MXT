@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { formatNaira } from '../lib/format'
 import { readOrder } from '../lib/checkout'
+import type { PlacedOrder } from '../lib/checkout'
+import { fetchMyOrder } from '../lib/ordersApi'
 import { whatsappChatUrl } from '../lib/whatsapp'
 
 const PAID_STATUSES = new Set([
@@ -27,13 +29,36 @@ const PAID_STATUSES = new Set([
  */
 export default function OrderPage() {
   const { orderNumber } = useParams()
-  const order = orderNumber ? readOrder(orderNumber) : null
+  const stored = orderNumber ? readOrder(orderNumber) : null
 
-  const [status, setStatus] = useState(order?.status ?? 'awaiting_payment')
+  const [order, setOrder] = useState<PlacedOrder | null>(stored)
+  const [lookingUp, setLookingUp] = useState(!stored)
+  const [status, setStatus] = useState(stored?.status ?? 'awaiting_payment')
   const [checking, setChecking] = useState(false)
   const [note, setNote] = useState('')
 
   const paid = PAID_STATUSES.has(status)
+
+  // The tab that placed the order already has it. Any other tab — or the same
+  // customer weeks later — reads it back from their account instead.
+  useEffect(() => {
+    if (stored || !orderNumber) return
+
+    let cancelled = false
+
+    void fetchMyOrder(orderNumber).then((found) => {
+      if (cancelled) return
+      if (found) {
+        setOrder(found)
+        setStatus(found.status ?? 'awaiting_payment')
+      }
+      setLookingUp(false)
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [stored, orderNumber])
 
   const checkPayment = useCallback(async () => {
     if (!orderNumber) return
@@ -77,14 +102,24 @@ export default function OrderPage() {
   }, [orderNumber, paid, checkPayment])
 
   if (!order) {
+    if (lookingUp) {
+      return (
+        <main className="mx-auto max-w-xl px-4 py-20 text-center sm:py-28">
+          <p className="text-[10px] uppercase tracking-[0.3em] text-mxt-white/40">
+            Looking for that order
+          </p>
+        </main>
+      )
+    }
+
     return (
       <main className="mx-auto max-w-xl px-4 py-20 text-center sm:py-28">
         <h1 className="font-display text-3xl uppercase leading-none tracking-wide sm:text-4xl">
           Order not found
         </h1>
         <p className="mt-4 text-sm leading-relaxed text-mxt-white/55">
-          This browser does not have the details for that order. Send us the order number on
-          WhatsApp and we will find it.
+          Sign in with the account that placed it to see this order again, or send us the order
+          number on WhatsApp and we will find it.
         </p>
         <div className="mt-8 flex flex-wrap justify-center gap-3">
           <Link
