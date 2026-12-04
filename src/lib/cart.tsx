@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { CartContext } from './cartContext'
 import type { CartItem, CartValue } from './cartContext'
+import { useAuth } from './authContext'
+import SignInPrompt from '../components/SignInPrompt'
+import type { Product } from '../types/database'
 
 const STORAGE_KEY = 'mxt.cart.v1'
 
@@ -30,10 +33,17 @@ function readStoredCart(): CartItem[] {
  * Items live in React state and in localStorage, so a reload keeps the bag.
  * The prices kept here are only for display: checkout sends slugs and
  * quantities, and the server prices the order from the products table.
+ *
+ * A bag belongs to an account. A guest who taps "add" does not get the item:
+ * they get the sign-up prompt, and the cap they clicked is remembered here and
+ * dropped in as soon as a session appears.
  */
 export function CartProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
   const [items, setItems] = useState<CartItem[]>(readStoredCart)
   const [open, setOpen] = useState(false)
+  const [signInPrompt, setSignInPrompt] = useState(false)
+  const [pending, setPending] = useState<{ product: Product; qty: number } | null>(null)
 
   useEffect(() => {
     try {
@@ -42,6 +52,38 @@ export function CartProvider({ children }: { children: ReactNode }) {
       // Private mode or a full quota: the bag just will not survive a reload.
     }
   }, [items])
+
+  const insert = useCallback((product: Product, qty = 1) => {
+    const max = Math.min(Math.max(1, product.stock), 10)
+    setItems((current) => {
+      const existing = current.find((item) => item.slug === product.slug)
+      if (existing) {
+        return current.map((item) =>
+          item.slug === product.slug ? { ...item, qty: Math.min(item.qty + qty, max) } : item,
+        )
+      }
+      return [
+        ...current,
+        {
+          slug: product.slug,
+          name: product.name,
+          price_ngn: product.price_ngn,
+          image: product.images[0] ?? null,
+          stock: product.stock,
+          qty: Math.min(qty, max),
+        },
+      ]
+    })
+    setOpen(true)
+  }, [])
+
+  // The moment they sign up or in, the cap they clicked joins the bag.
+  useEffect(() => {
+    if (!user || !pending) return
+    insert(pending.product, pending.qty)
+    setPending(null)
+    setSignInPrompt(false)
+  }, [user, pending, insert])
 
   const value = useMemo<CartValue>(() => {
     const count = items.reduce((total, item) => total + item.qty, 0)
@@ -53,30 +95,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
       subtotal,
       open,
       setOpen,
+      signInPrompt,
+      closeSignInPrompt() {
+        setSignInPrompt(false)
+        setPending(null)
+      },
       add(product, qty = 1) {
-        const max = Math.min(Math.max(1, product.stock), 10)
-        setItems((current) => {
-          const existing = current.find((item) => item.slug === product.slug)
-          if (existing) {
-            return current.map((item) =>
-              item.slug === product.slug
-                ? { ...item, qty: Math.min(item.qty + qty, max) }
-                : item,
-            )
-          }
-          return [
-            ...current,
-            {
-              slug: product.slug,
-              name: product.name,
-              price_ngn: product.price_ngn,
-              image: product.images[0] ?? null,
-              stock: product.stock,
-              qty: Math.min(qty, max),
-            },
-          ]
-        })
-        setOpen(true)
+        if (!user) {
+          setPending({ product, qty })
+          setSignInPrompt(true)
+          return
+        }
+        insert(product, qty)
       },
       setQty(slug, qty) {
         setItems((current) =>
@@ -97,7 +127,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
         setItems([])
       },
     }
-  }, [items, open])
+  }, [items, open, signInPrompt, user, insert])
 
-  return <CartContext.Provider value={value}>{children}</CartContext.Provider>
+  return (
+    <CartContext.Provider value={value}>
+      {children}
+      <SignInPrompt open={signInPrompt} onClose={value.closeSignInPrompt} />
+    </CartContext.Provider>
+  )
 }

@@ -16,6 +16,9 @@ export type CartValue = {
   subtotal: number
   open: boolean
   setOpen: (open: boolean) => void
+  /** True when a guest tried to add a cap and has to make an account first. */
+  signInPrompt: boolean
+  closeSignInPrompt: () => void
   add: (product: Product, qty?: number) => void
   setQty: (slug: string, qty: number) => void
   remove: (slug: string) => void

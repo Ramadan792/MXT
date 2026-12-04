@@ -1,26 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { displayNameOf, useAuth } from '../lib/authContext'
+import { displayNameOf, readableAuthError as readableError, useAuth } from '../lib/authContext'
 
 const fieldClass =
   'w-full rounded-md border border-mxt-white/15 bg-transparent px-4 py-3.5 text-sm text-mxt-white placeholder:text-mxt-white/40 transition-colors focus:border-mxt-white/50 focus:outline-none'
-
-/** Supabase speaks in its own words; say it the way the shop would. */
-function readableError(message: string): string {
-  const text = message.toLowerCase()
-  if (text.includes('invalid login credentials')) return 'That email and password do not match.'
-  if (text.includes('already registered')) return 'That email already has an account. Sign in instead.'
-  if (text.includes('password should be at least')) return 'Use at least 8 characters for the password.'
-  if (text.includes('provider is not enabled'))
-    return 'Google sign-in is not switched on yet. Use email and password for now.'
-  if (text.includes('unable to validate email')) return 'Check the email address and try again.'
-  if (text.includes('email not confirmed')) return 'Confirm your email first — the link is in your inbox.'
-  // Supabase's own mailer throttles hard (a few mails an hour per project), and
-  // its wording is not something a customer can act on.
-  if (text.includes('rate limit') || text.includes('429'))
-    return 'Too many sign-up emails have gone out in the last hour. Wait a few minutes and try again — or sign in with Google.'
-  return message
-}
 
 /**
  * Account — sign up or sign in, then the profile.

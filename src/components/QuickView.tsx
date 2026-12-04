@@ -67,7 +67,7 @@ export default function QuickView({
           </svg>
         </button>
 
-        <div className="flex items-center justify-center bg-mxt-white/[0.03] p-6">
+        <div className="flex items-center justify-center p-6">
           {product.images[0] ? (
             <img
               src={product.images[0]}

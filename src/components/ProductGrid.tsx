@@ -37,7 +37,7 @@ export default function ProductGrid({
 
         return (
           <li key={product.id} className="group">
-            <div className="relative aspect-square overflow-hidden border border-mxt-white/10 bg-mxt-white/[0.03]">
+            <div className="relative aspect-square">
               <Link
                 to={`/product/${product.slug}`}
                 className="block h-full w-full"
@@ -48,7 +48,7 @@ export default function ProductGrid({
                     src={product.images[0]}
                     alt={product.name}
                     loading="lazy"
-                    className="h-full w-full object-contain p-4 transition-transform duration-500 ease-out group-hover:scale-[1.05]"
+                    className="h-full w-full object-contain transition-transform duration-500 ease-out group-hover:scale-[1.05]"
                   />
                 ) : (
                   <span className="absolute inset-0 flex items-center justify-center text-[10px] uppercase tracking-[0.3em] text-mxt-white/30">
