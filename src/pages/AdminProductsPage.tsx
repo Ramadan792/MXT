@@ -3,7 +3,7 @@ import { Link, Navigate } from 'react-router-dom'
 import { useAuth } from '../lib/authContext'
 import { formatNaira } from '../lib/format'
 import { authHeaders } from '../lib/ordersApi'
-import type { DropType, Product } from '../types/database'
+import type { Drop, DropType, Product } from '../types/database'
 
 type ProductDraft = {
   slug: string
@@ -65,7 +65,10 @@ function draftToPayload(draft: ProductDraft) {
 export default function AdminProductsPage() {
   const { user, loading } = useAuth()
   const [products, setProducts] = useState<Product[]>([])
+  const [drops, setDrops] = useState<Drop[]>([])
   const [state, setState] = useState<'loading' | 'ready' | 'denied' | 'error'>('loading')
+  const [newDropName, setNewDropName] = useState('')
+  const [dropBusy, setDropBusy] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState<ProductDraft>(emptyDraft)
   const [busy, setBusy] = useState(false)
@@ -95,6 +98,21 @@ export default function AdminProductsPage() {
     }
   }, [])
 
+  const loadDrops = useCallback(async () => {
+    try {
+      const response = await fetch('/api/admin-products', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+        body: JSON.stringify({ action: 'list_drops' }),
+      })
+      if (!response.ok) return
+      const data = (await response.json().catch(() => null)) as { drops?: Drop[] } | null
+      setDrops(data?.drops ?? [])
+    } catch {
+      // ignore
+    }
+  }, [])
+
   useEffect(() => {
     if (loading) return
     if (!user) {
@@ -102,7 +120,61 @@ export default function AdminProductsPage() {
       return
     }
     void load()
-  }, [user, loading, load])
+    void loadDrops()
+  }, [user, loading, load, loadDrops])
+
+  async function createDrop() {
+    const name = newDropName.trim()
+    if (!name) return
+    setDropBusy(true)
+    setNote('')
+    try {
+      const response = await fetch('/api/admin-products', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+        body: JSON.stringify({ action: 'create_drop', name }),
+      })
+      const data = (await response.json().catch(() => null)) as { drop?: Drop; error?: string } | null
+      if (!response.ok) {
+        setNote(data?.error ?? 'Could not create the drop.')
+        return
+      }
+      if (data?.drop) {
+        setDrops((current) =>
+          [...current, data.drop!].sort((a, b) => a.name.localeCompare(b.name)),
+        )
+        setNewDropName('')
+        setNote(`Drop “${data.drop.name}” created.`)
+      }
+    } catch {
+      setNote('Could not reach the server.')
+    } finally {
+      setDropBusy(false)
+    }
+  }
+
+  async function deleteDrop(id: string) {
+    setDropBusy(true)
+    setNote('')
+    try {
+      const response = await fetch('/api/admin-products', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+        body: JSON.stringify({ action: 'delete_drop', id }),
+      })
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as { error?: string } | null
+        setNote(data?.error ?? 'Could not delete the drop.')
+        return
+      }
+      setDrops((current) => current.filter((drop) => drop.id !== id))
+      setNote('Drop deleted.')
+    } catch {
+      setNote('Could not reach the server.')
+    } finally {
+      setDropBusy(false)
+    }
+  }
 
   function startNew() {
     setEditingId(null)
@@ -162,6 +234,19 @@ export default function AdminProductsPage() {
     setUploading(true)
     setNote('')
     try {
+      // Strip the background so the cap floats on its own (3D drop-shadow).
+      let uploadFile: File = file
+      try {
+        const { removeBackground } = await import('@imgly/background-removal')
+        const blob = await removeBackground(file, { output: { format: 'image/png' } })
+        uploadFile = new File([blob], file.name.replace(/\.[^.]+$/, '') + '.png', {
+          type: 'image/png',
+        })
+      } catch {
+        // Fall back to the original image if background removal fails.
+        uploadFile = file
+      }
+
       const data = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => {
@@ -169,7 +254,7 @@ export default function AdminProductsPage() {
           resolve(result.split(',')[1] ?? '')
         }
         reader.onerror = () => reject(new Error('read failed'))
-        reader.readAsDataURL(file)
+        reader.readAsDataURL(uploadFile)
       })
 
       const response = await fetch('/api/admin-products', {
@@ -177,8 +262,8 @@ export default function AdminProductsPage() {
         headers: { 'content-type': 'application/json', ...(await authHeaders()) },
         body: JSON.stringify({
           action: 'upload_image',
-          filename: file.name,
-          contentType: file.type,
+          filename: uploadFile.name,
+          contentType: uploadFile.type,
           data,
         }),
       })
@@ -241,6 +326,55 @@ export default function AdminProductsPage() {
           {note}
         </p>
       )}
+
+      <section className="mt-8 border border-mxt-white/12 p-5">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-mxt-white/10 pb-3">
+          <div>
+            <p className="text-[10px] uppercase tracking-[0.4em] text-mxt-red">Drops</p>
+            <h2 className="mt-1 font-display text-xl uppercase tracking-wide">Create a drop</h2>
+          </div>
+        </div>
+
+        <form
+          className="mt-4 flex flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void createDrop()
+          }}
+        >
+          <label className="min-w-[220px] flex-1">
+            <span className="text-[10px] uppercase tracking-[0.2em] text-mxt-white/45">Drop name</span>
+            <input
+              type="text"
+              value={newDropName}
+              onChange={(event) => setNewDropName(event.target.value)}
+              placeholder="e.g. MXT Second Drop"
+              className="mt-1 w-full border border-mxt-white/20 bg-transparent px-3 py-2 text-sm"
+            />
+          </label>
+          <button type="submit" disabled={dropBusy || !newDropName.trim()} className={buttonOn}>
+            {dropBusy ? 'Saving…' : 'Create drop'}
+          </button>
+        </form>
+
+        {drops.length > 0 && (
+          <ul className="mt-4 divide-y divide-mxt-white/10">
+            {drops.map((drop) => (
+              <li key={drop.id} className="flex items-center justify-between gap-3 py-2">
+                <span className="text-sm uppercase tracking-wide">{drop.name}</span>
+                <button
+                  type="button"
+                  onClick={() => void deleteDrop(drop.id)}
+                  disabled={dropBusy}
+                  className={buttonOff}
+                >
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="mt-8 grid gap-8 lg:grid-cols-[360px_1fr]">
         <form
@@ -313,10 +447,14 @@ export default function AdminProductsPage() {
               required
             />
             <datalist id="drop-name-options">
-              {Array.from(new Set(products.map((p) => p.drop_name).filter(Boolean))).map((name) => (
-                <option key={name} value={name} />
+              {drops.map((drop) => (
+                <option key={drop.id} value={drop.name} />
               ))}
-              <option value="MXT First Edition" />
+              {Array.from(new Set(products.map((p) => p.drop_name).filter(Boolean)))
+                .filter((name) => !drops.some((drop) => drop.name === name))
+                .map((name) => (
+                  <option key={name} value={name} />
+                ))}
             </datalist>
           </label>
 

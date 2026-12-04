@@ -213,11 +213,50 @@ export default async function handler(request: Request): Promise<Response> {
     return json({ url: publicData.publicUrl })
   }
 
+  // ---- drops: list ---------------------------------------------------------
+  if (action === 'list_drops') {
+    const { data, error } = await admin
+      .from('drops')
+      .select('*')
+      .order('name', { ascending: true })
+    if (error) return json({ error: 'Could not read drops.' }, 500)
+    return json({ drops: data ?? [] })
+  }
+
+  // ---- drops: create -------------------------------------------------------
+  if (action === 'create_drop') {
+    const name = typeof body.name === 'string' ? body.name.trim() : ''
+    if (!name) return json({ error: 'Drop name is required.' }, 422)
+    const { data, error } = await admin
+      .from('drops')
+      .insert({ name })
+      .select('*')
+      .single()
+    if (error) {
+      if (error.code === '23505') return json({ error: 'That drop already exists.' }, 409)
+      return json({ error: 'Could not create the drop.' }, 500)
+    }
+    return json({ drop: data })
+  }
+
+  // ---- drops: delete -------------------------------------------------------
+  if (action === 'delete_drop') {
+    const id = typeof body.id === 'string' ? body.id.trim() : ''
+    if (!id) return json({ error: 'Drop id is required.' }, 400)
+    const { error } = await admin.from('drops').delete().eq('id', id)
+    if (error) return json({ error: 'Could not delete the drop.' }, 500)
+    return json({ ok: true })
+  }
+
   // ---- create --------------------------------------------------------------
   if (action === 'create') {
     const input = (body.product ?? {}) as ProductInput
     const error = validateProduct(input, false)
     if (error) return json({ error }, 422)
+
+    if (input.drop_name) {
+      await admin.from('drops').upsert({ name: input.drop_name.trim() }, { onConflict: 'name', ignoreDuplicates: true })
+    }
 
     const row = toRow(input)
     const { data, error: insertError } = await admin
@@ -242,6 +281,10 @@ export default async function handler(request: Request): Promise<Response> {
     const input = (body.product ?? {}) as ProductInput
     const error = validateProduct(input, true)
     if (error) return json({ error }, 422)
+
+    if (input.drop_name) {
+      await admin.from('drops').upsert({ name: input.drop_name.trim() }, { onConflict: 'name', ignoreDuplicates: true })
+    }
 
     const row = toRow(input)
     if (Object.keys(row).length === 0) {

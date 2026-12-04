@@ -10,6 +10,12 @@
 
 export type DropType = 'limited' | 'restockable'
 
+export type Drop = {
+  id: string
+  name: string
+  created_at: string
+}
+
 export type OrderStatus =
   | 'awaiting_payment'
   | 'paid'
@@ -121,6 +127,20 @@ export type Database = {
           sort_order?: number
           created_at?: string
           updated_at?: string
+        }
+        Relationships: []
+      }
+      drops: {
+        Row: Drop
+        Insert: {
+          id?: string
+          name: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          created_at?: string
         }
         Relationships: []
       }

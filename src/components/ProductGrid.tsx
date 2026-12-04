@@ -48,7 +48,7 @@ export default function ProductGrid({
                     src={product.images[0]}
                     alt={product.name}
                     loading="lazy"
-                    className="h-full w-full object-contain transition-transform duration-500 ease-out group-hover:scale-[1.05]"
+                    className="h-full w-full object-contain drop-shadow-[0_12px_18px_rgba(0,0,0,0.7)] transition-transform duration-500 ease-out group-hover:scale-[1.05]"
                   />
                 ) : (
                   <span className="absolute inset-0 flex items-center justify-center text-[10px] uppercase tracking-[0.3em] text-mxt-white/30">
