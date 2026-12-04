@@ -219,7 +219,10 @@ export default async function handler(request: Request): Promise<Response> {
       .from('drops')
       .select('*')
       .order('name', { ascending: true })
-    if (error) return json({ error: 'Could not read drops.' }, 500)
+    if (error) {
+      if (error.code === '42P01') return json({ error: 'The drops table is missing — run migration 20261204160000_drops.sql in Supabase SQL Editor.' }, 500)
+      return json({ error: `Could not read drops: ${error.message} (${error.code})` }, 500)
+    }
     return json({ drops: data ?? [] })
   }
 
@@ -234,7 +237,8 @@ export default async function handler(request: Request): Promise<Response> {
       .single()
     if (error) {
       if (error.code === '23505') return json({ error: 'That drop already exists.' }, 409)
-      return json({ error: 'Could not create the drop.' }, 500)
+      if (error.code === '42P01') return json({ error: 'The drops table is missing — run migration 20261204160000_drops.sql in Supabase SQL Editor.' }, 500)
+      return json({ error: `Could not create the drop: ${error.message} (${error.code})` }, 500)
     }
     return json({ drop: data })
   }
@@ -267,7 +271,8 @@ export default async function handler(request: Request): Promise<Response> {
 
     if (insertError) {
       if (insertError.code === '23505') return json({ error: 'That slug is already in use.' }, 409)
-      return json({ error: 'Could not add the product.' }, 500)
+      if (insertError.code === '42703') return json({ error: 'A column is missing in the database — run migrations 10 and 11 in Supabase SQL Editor.' }, 500)
+      return json({ error: `Could not add the product: ${insertError.message} (${insertError.code})` }, 500)
     }
 
     return json({ product: data })
@@ -300,7 +305,8 @@ export default async function handler(request: Request): Promise<Response> {
 
     if (updateError) {
       if (updateError.code === '23505') return json({ error: 'That slug is already in use.' }, 409)
-      return json({ error: 'Could not update the product.' }, 500)
+      if (updateError.code === '42703') return json({ error: 'A column is missing in the database — run migrations 10 and 11 in Supabase SQL Editor.' }, 500)
+      return json({ error: `Could not update the product: ${updateError.message} (${updateError.code})` }, 500)
     }
 
     return json({ product: data })
