@@ -1,5 +1,6 @@
 import { Routes, Route } from 'react-router-dom'
 import CartDrawer from './components/CartDrawer'
+import MusicPlayer from './components/MusicPlayer'
 import SiteHeader from './components/SiteHeader'
 import SiteFooter from './components/SiteFooter'
 import { AuthProvider } from './lib/auth'
@@ -41,6 +42,7 @@ export default function App() {
         </div>
 
         <CartDrawer />
+        <MusicPlayer />
       </CartProvider>
     </AuthProvider>
   )
