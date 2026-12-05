@@ -592,7 +592,16 @@ export default async function handler(request: Request): Promise<Response> {
 
     if (input.drop_name) {
       const dropName = input.drop_name.trim()
-      if (!(await dropExists(admin, dropName))) {
+      // A cap already filed under a drop that predates the drops table keeps
+      // its place; any *new* name has to exist as a drop.
+      const { data: currentRows } = await admin
+        .from('products')
+        .select('drop_name')
+        .eq('id', id)
+        .limit(1)
+      const current = ((currentRows ?? []) as { drop_name: string }[])[0]?.drop_name
+
+      if (dropName !== current && !(await dropExists(admin, dropName))) {
         return json({ error: `There is no drop called “${dropName}”. Create it under Drops first.` }, 422)
       }
     }
