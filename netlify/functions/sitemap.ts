@@ -1,0 +1,80 @@
+/**
+ * GET /sitemap.xml
+ *
+ * The shop is a single-page app, so every path in robots.txt leads to the same
+ * index.html. This builds the real list from the live catalogue instead of
+ * leaving search engines to guess.
+ */
+import { createClient } from '@supabase/supabase-js'
+
+declare const process: { env: Record<string, string | undefined> }
+
+const FALLBACK_ORIGIN = 'https://venerable-brioche-912ca4.netlify.app'
+
+type ProductRow = { slug: string; updated_at: string | null }
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function entry(origin: string, path: string, lastmod?: string | null, priority = '0.6'): string {
+  return [
+    '  <url>',
+    `    <loc>${escapeXml(`${origin}${path}`)}</loc>`,
+    lastmod ? `    <lastmod>${new Date(lastmod).toISOString().slice(0, 10)}</lastmod>` : '',
+    `    <priority>${priority}</priority>`,
+    '  </url>',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+export default async function handler(request: Request): Promise<Response> {
+  if (request.method !== 'GET') {
+    return new Response('Method not allowed', { status: 405 })
+  }
+
+  const origin = (process.env.URL ?? FALLBACK_ORIGIN).replace(/\/+$/, '')
+  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+
+  let products: ProductRow[] = []
+
+  if (url && serviceKey) {
+    const admin = createClient(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    })
+    const { data } = await admin
+      .from('products')
+      .select('slug, updated_at')
+      .eq('is_active', true)
+      .order('sort_order', { ascending: true })
+
+    products = (data ?? []) as ProductRow[]
+  }
+
+  const body = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    entry(origin, '/', null, '1.0'),
+    entry(origin, '/shop', null, '0.9'),
+    entry(origin, '/catalog', null, '0.8'),
+    entry(origin, '/contact', null, '0.5'),
+    ...products.map((product) =>
+      entry(origin, `/product/${encodeURIComponent(product.slug)}`, product.updated_at, '0.8'),
+    ),
+    '</urlset>',
+  ].join('\n')
+
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'content-type': 'application/xml; charset=utf-8',
+      'cache-control': 'public, max-age=600, s-maxage=1800',
+    },
+  })
+}

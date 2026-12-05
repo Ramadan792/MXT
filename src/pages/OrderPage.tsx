@@ -4,6 +4,8 @@ import { formatNaira } from '../lib/format'
 import { readOrder } from '../lib/checkout'
 import type { PlacedOrder } from '../lib/checkout'
 import { fetchMyOrder } from '../lib/ordersApi'
+import { usePageMeta } from '../lib/seo'
+import { trackEvent } from '../lib/track'
 import { whatsappChatUrl } from '../lib/whatsapp'
 
 const PAID_STATUSES = new Set([
@@ -38,6 +40,18 @@ export default function OrderPage() {
   const [note, setNote] = useState('')
 
   const paid = PAID_STATUSES.has(status)
+  const placedNumber = order?.order_number
+  const [shareNote, setShareNote] = useState('')
+
+  usePageMeta({
+    title: orderNumber ? `Order ${orderNumber} — MXT` : 'Order — MXT',
+    path: `/order/${orderNumber ?? ''}`,
+    noindex: true,
+  })
+
+  useEffect(() => {
+    if (placedNumber) trackEvent('order_placed')
+  }, [placedNumber])
 
   // The tab that placed the order already has it. Any other tab — or the same
   // customer weeks later — reads it back from their account instead.
@@ -278,6 +292,44 @@ export default function OrderPage() {
         </section>
       )}
 
+      {paid && (
+        <section className="mt-6 border-t border-mxt-white/10 pt-6">
+          <p className="text-[10px] uppercase tracking-[0.3em] text-mxt-white/40">Wear it out</p>
+          <p className="mt-2 max-w-md text-sm leading-relaxed text-mxt-white/60">
+            Post it, tag @mxt. The next drop moves on screenshots, not adverts.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(
+                `Just got my MXT — ${order.items.map((item) => item.name).join(' + ')}. ${window.location.origin}/shop`,
+              )}`}
+              target="_blank"
+              rel="noreferrer"
+              className="border border-mxt-white/25 px-4 py-2.5 text-[10px] uppercase tracking-[0.18em] transition-colors hover:border-mxt-white/60"
+            >
+              Share on WhatsApp
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard
+                  ?.writeText(`${window.location.origin}/shop`)
+                  .then(() => setShareNote('Shop link copied.'))
+                  .catch(() => setShareNote('Could not copy the link.'))
+              }}
+              className="border border-mxt-white/25 px-4 py-2.5 text-[10px] uppercase tracking-[0.18em] transition-colors hover:border-mxt-white/60"
+            >
+              Copy the shop link
+            </button>
+          </div>
+          {shareNote && (
+            <p role="status" className="mt-2 text-[10px] uppercase tracking-[0.15em] text-mxt-white/45">
+              {shareNote}
+            </p>
+          )}
+        </section>
+      )}
+
       {note && !paid && (
         <p className="mt-4 text-xs text-mxt-white/50" role="status">
           {note}
@@ -352,12 +404,18 @@ export default function OrderPage() {
         {order.customer_email && <p className="mt-1">{order.customer_email}</p>}
       </section>
 
-      <div className="mt-10">
+      <div className="mt-10 flex flex-wrap gap-6">
         <Link
           to="/shop"
           className="text-[10px] uppercase tracking-[0.25em] text-mxt-white/45 transition-colors hover:text-mxt-white"
         >
           ← Keep shopping
+        </Link>
+        <Link
+          to="/track"
+          className="text-[10px] uppercase tracking-[0.25em] text-mxt-white/45 transition-colors hover:text-mxt-white"
+        >
+          Track this order →
         </Link>
       </div>
     </main>

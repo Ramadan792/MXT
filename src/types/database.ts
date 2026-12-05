@@ -13,6 +13,10 @@ export type DropType = 'limited' | 'restockable'
 export type Drop = {
   id: string
   name: string
+  /** When the drop goes public. Null (or past) means it is live now. */
+  opens_at: string | null
+  /** Admin list only: whether an early-access code exists. Never the code. */
+  has_code?: boolean
   created_at: string
 }
 
@@ -135,11 +139,13 @@ export type Database = {
         Insert: {
           id?: string
           name: string
+          opens_at?: string | null
           created_at?: string
         }
         Update: {
           id?: string
           name?: string
+          opens_at?: string | null
           created_at?: string
         }
         Relationships: []

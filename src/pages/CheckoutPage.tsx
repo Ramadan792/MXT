@@ -8,6 +8,8 @@ import type { PlacedOrder } from '../lib/checkout'
 import { NIGERIAN_STATES } from '../lib/states'
 import { supabase } from '../lib/supabase'
 import { authHeaders } from '../lib/ordersApi'
+import { earlyCode } from '../lib/earlyAccess'
+import { trackEvent } from '../lib/track'
 
 type DeliveryMethod = 'delivery' | 'pickup'
 type PaymentMethod = 'card' | 'transfer'
@@ -48,6 +50,10 @@ export default function CheckoutPage() {
 
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    trackEvent('checkout_start')
+  }, [])
 
   useEffect(() => {
     const client = supabase
@@ -142,6 +148,9 @@ export default function CheckoutPage() {
           delivery_method: form.method,
           delivery_state: form.method === 'delivery' ? form.state : null,
           delivery_address: form.method === 'delivery' ? form.address.trim() : null,
+          // Lets an early-access drop be bought before it opens. Checked on the
+          // server against drop_codes — this is a hint, never the authority.
+          early_code: earlyCode() || null,
         }),
       })
 
@@ -207,7 +216,7 @@ export default function CheckoutPage() {
         Checkout
       </h1>
       <p className="mt-3 text-xs uppercase tracking-[0.25em] text-mxt-white/40">
-        Bank transfer · Pay within {fees.minutes} minutes
+        Card or bank transfer · Pay within {fees.minutes} minutes
       </p>
 
       <form

@@ -31,6 +31,12 @@
   to = "/.netlify/functions/:splat"
   status = 200
 
+# The sitemap is built from the live catalogue, not a static file.
+[[redirects]]
+  from = "/sitemap.xml"
+  to = "/.netlify/functions/sitemap"
+  status = 200
+
 # React Router style fallback: any unknown path returns index.html.
 [[redirects]]
   from = "/*"
@@ -44,3 +50,21 @@
     X-Frame-Options = "DENY"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
+    Cross-Origin-Opener-Policy = "same-origin"
+    # Third-party scripts stay out. `wasm-unsafe-eval` and `unsafe-eval` are
+    # what the admin-only background removal (onnxruntime WASM) needs to run in
+    # the product desk; blob: covers the image it produces before upload.
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; form-action 'self' https://checkout.paystack.com; frame-ancestors 'none'; base-uri 'self'"
+
+# Cache the built assets hard; index.html stays fresh.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"

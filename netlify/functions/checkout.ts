@@ -45,6 +45,7 @@ type ProductRow = {
   stock: number
   is_active: boolean
   images: string[] | null
+  drop_name: string | null
 }
 
 const MAX_LINES = 10
@@ -186,16 +187,37 @@ export default async function handler(request: Request): Promise<Response> {
   const deliveryFee = method === 'pickup' ? 0 : isLocal ? localFee : otherFee
 
   // ---- price the bag from the database ----------------------------------
-  const { data: productRows, error: productsError } = await admin
+  // `drop_name` is read for the early-access check. A database that has not
+  // had that migration yet simply has no locked drops, so the column is
+  // dropped from the query instead of failing the whole checkout.
+  let productRows: unknown[] | null = null
+  let productsError: { code?: string; message: string } | null = null
+
+  const withDrop = await admin
     .from('products')
-    .select('id, slug, name, price_ngn, stock, is_active, images')
+    .select('id, slug, name, price_ngn, stock, is_active, images, drop_name')
     .in('slug', lines.map((line) => line.slug))
+
+  if (withDrop.error?.code === '42703') {
+    const withoutDrop = await admin
+      .from('products')
+      .select('id, slug, name, price_ngn, stock, is_active, images')
+      .in('slug', lines.map((line) => line.slug))
+    productRows = withoutDrop.data
+    productsError = withoutDrop.error
+  } else {
+    productRows = withDrop.data
+    productsError = withDrop.error
+  }
 
   if (productsError) {
     return json({ error: 'Could not read the store. Try again.' }, 500)
   }
 
-  const products = (productRows ?? []) as ProductRow[]
+  const products = ((productRows ?? []) as ProductRow[]).map((row) => ({
+    ...row,
+    drop_name: row.drop_name ?? null,
+  }))
   const priced: { product: ProductRow; qty: number }[] = []
 
   for (const line of lines) {
@@ -223,6 +245,50 @@ export default async function handler(request: Request): Promise<Response> {
     }
 
     priced.push({ product, qty: line.qty })
+  }
+
+  // ---- early access ------------------------------------------------------
+  // A drop with a future `opens_at` is not on sale yet. A code from
+  // `drop_codes` opens it, and it is checked here as well as in the shop so a
+  // hidden drop cannot be bought by calling this endpoint directly. A database
+  // without the early-access tables simply has no locked drops.
+  const dropNames = Array.from(
+    new Set(priced.map((line) => line.product.drop_name).filter((name): name is string => !!name)),
+  )
+
+  if (dropNames.length > 0) {
+    const { data: dropRows } = await admin
+      .from('drops')
+      .select('name, opens_at')
+      .in('name', dropNames)
+
+    const locked = ((dropRows ?? []) as { name: string; opens_at: string | null }[]).filter(
+      (drop) => drop.opens_at && new Date(drop.opens_at).getTime() > Date.now(),
+    )
+
+    if (locked.length > 0) {
+      const earlyCode =
+        typeof body.early_code === 'string' ? body.early_code.trim().toUpperCase() : ''
+      let unlocked = new Set<string>()
+
+      if (earlyCode) {
+        const { data: codes } = await admin
+          .from('drop_codes')
+          .select('drop_name')
+          .eq('code', earlyCode)
+        unlocked = new Set(((codes ?? []) as { drop_name: string }[]).map((row) => row.drop_name))
+      }
+
+      const stillLocked = locked.filter((drop) => !unlocked.has(drop.name))
+      if (stillLocked.length > 0) {
+        return json(
+          {
+            error: `${stillLocked[0].name} is not open yet. Enter your early-access code or come back when it drops.`,
+          },
+          409,
+        )
+      }
+    }
   }
 
   let subtotal = 0

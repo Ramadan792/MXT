@@ -21,7 +21,83 @@ type AdminOrder = {
   receipt_sent: boolean
   payment_channel: string | null
   has_account: boolean
+  tracking_ref: string | null
+  tracking_courier: string | null
   items: { name: string; qty: number }[]
+}
+
+type WeekStats = {
+  views: number
+  adds: number
+  checkouts: number
+  orders: number
+  paid: number
+  revenue_ngn: number
+}
+
+/**
+ * The rider's reference, saved against the order so the customer's tracking
+ * page has something real to show.
+ */
+function TrackingForm({ order, onSaved }: { order: AdminOrder; onSaved: () => void }) {
+  const [reference, setReference] = useState(order.tracking_ref ?? '')
+  const [courier, setCourier] = useState(order.tracking_courier ?? '')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+
+  async function save() {
+    setBusy(true)
+    setNote('')
+    try {
+      const response = await fetch('/api/admin-orders', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+        body: JSON.stringify({
+          order_number: order.order_number,
+          action: 'set_tracking',
+          tracking_ref: reference,
+          tracking_courier: courier,
+        }),
+      })
+      const data = (await response.json().catch(() => null)) as { error?: string } | null
+      if (!response.ok) {
+        setNote(data?.error ?? 'Could not save.')
+        return
+      }
+      setNote('Saved.')
+      onSaved()
+    } catch {
+      setNote('Could not reach the server.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-4 border-t border-mxt-white/10 pt-3">
+      <p className="text-[9px] uppercase tracking-[0.2em] text-mxt-white/35">Rider reference</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <input
+          value={courier}
+          onChange={(event) => setCourier(event.target.value)}
+          placeholder="Courier (e.g. GIG)"
+          className="w-32 border border-mxt-white/20 bg-transparent px-2 py-1.5 text-xs"
+        />
+        <input
+          value={reference}
+          onChange={(event) => setReference(event.target.value)}
+          placeholder="Tracking ref"
+          className="min-w-40 flex-1 border border-mxt-white/20 bg-transparent px-2 py-1.5 text-xs"
+        />
+        <button type="button" onClick={() => void save()} disabled={busy} className={buttonOff}>
+          Save ref
+        </button>
+      </div>
+      {note && (
+        <p className="mt-1 text-[10px] uppercase tracking-[0.15em] text-mxt-white/45">{note}</p>
+      )}
+    </div>
+  )
 }
 
 type Action = 'mark_paid' | 'set_status' | 'cancel' | 'refund' | 'resend_receipt'
@@ -58,6 +134,7 @@ export default function AdminPage() {
   const [filter, setFilter] = useState<string>('')
   const [busy, setBusy] = useState<string>('')
   const [note, setNote] = useState('')
+  const [stats, setStats] = useState<WeekStats | null>(null)
 
   const load = useCallback(async (status: string) => {
     setState('loading')
@@ -76,8 +153,12 @@ export default function AdminPage() {
         return
       }
 
-      const data = (await response.json().catch(() => null)) as { orders?: AdminOrder[] } | null
+      const data = (await response.json().catch(() => null)) as {
+        orders?: AdminOrder[]
+        stats?: WeekStats
+      } | null
       setOrders(data?.orders ?? [])
+      setStats(data?.stats ?? null)
       setState('ready')
     } catch {
       setState('error')
@@ -128,6 +209,68 @@ export default function AdminPage() {
     }
   }
 
+  function exportCsv() {
+    const header = [
+      'order',
+      'status',
+      'name',
+      'phone',
+      'email',
+      'method',
+      'state',
+      'address',
+      'total_ngn',
+      'created_at',
+      'paid_at',
+      'tracking_ref',
+    ]
+    const rows = orders.map((order) => [
+      order.order_number,
+      order.status,
+      order.customer_name,
+      order.customer_phone,
+      order.customer_email ?? '',
+      order.delivery_method,
+      order.delivery_state ?? '',
+      order.delivery_address ?? '',
+      order.total_ngn,
+      order.created_at,
+      order.paid_at ?? '',
+      order.tracking_ref ?? '',
+    ])
+    const csv = [header, ...rows]
+      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .join('\n')
+
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `mxt-orders-${new Date().toISOString().slice(0, 10)}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  function copySlip(order: AdminOrder) {
+    const lines = [
+      `MXT ${order.order_number} · ${statusLabel(order.status)}`,
+      order.customer_name,
+      order.customer_phone,
+      order.delivery_method === 'pickup'
+        ? 'PICKUP'
+        : `DELIVER: ${order.delivery_address ?? ''}, ${order.delivery_state ?? ''}`,
+      ...order.items.map((item) => `${item.qty} × ${item.name}`),
+      `Total: ${formatNaira(order.total_ngn)}`,
+      order.tracking_ref
+        ? `Ref: ${order.tracking_courier ? `${order.tracking_courier} ` : ''}${order.tracking_ref}`
+        : '',
+    ].filter(Boolean)
+
+    void navigator.clipboard
+      ?.writeText(lines.join('\n'))
+      .then(() => setNote(`Slip for ${order.order_number} copied — paste it to the rider.`))
+      .catch(() => setNote('Could not copy the slip.'))
+  }
+
   if (loading) {
     return (
       <main className="mx-auto max-w-2xl px-4 py-20 text-center">
@@ -151,9 +294,23 @@ export default function AdminPage() {
           <Link to="/admin/products" className="mt-3 inline-block text-[10px] uppercase tracking-[0.2em] text-mxt-white/60 hover:text-mxt-white">
             Product desk →
           </Link>
+          {stats && (
+            <p className="mt-3 text-[10px] uppercase leading-relaxed tracking-[0.16em] text-mxt-white/35">
+              Last 7 days · {stats.views} views · {stats.adds} bags · {stats.checkouts} checkouts ·{' '}
+              {stats.paid} paid · {formatNaira(stats.revenue_ngn)}
+            </p>
+          )}
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={orders.length === 0}
+            className={buttonOff}
+          >
+            CSV
+          </button>
           {FILTERS.map((option) => (
             <button
               key={option || 'all'}
@@ -232,6 +389,10 @@ export default function AdminPage() {
 
                 {order.delivery_address && (
                   <p className="mt-1 text-[11px] text-mxt-white/40">{order.delivery_address}</p>
+                )}
+
+                {paidUp && (
+                  <TrackingForm order={order} onSaved={() => void load(filter)} />
                 )}
 
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -323,6 +484,10 @@ export default function AdminPage() {
                       Resend receipt
                     </button>
                   )}
+
+                  <button type="button" onClick={() => copySlip(order)} className={buttonOff}>
+                    Copy slip
+                  </button>
 
                   {!endsHere && (
                     <button

@@ -106,6 +106,13 @@ export default function SiteFooter() {
 
         <div className="mt-10 flex flex-wrap items-end justify-between gap-6">
           <div className="relative">
+            <Link
+              to="/track"
+              className="mb-3 block text-xs text-mxt-white/70 transition-colors hover:text-mxt-white"
+            >
+              Track your order
+            </Link>
+
             <div
               onMouseEnter={() => setPoliciesOpen(true)}
               onMouseLeave={() => setPoliciesOpen(false)}

@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+
+# Nothing private belongs in an index.
+Disallow: /admin
+Disallow: /api/
+Disallow: /checkout
+Disallow: /order/
+Disallow: /account
+
+Sitemap: https://venerable-brioche-912ca4.netlify.app/sitemap.xml

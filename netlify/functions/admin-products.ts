@@ -14,7 +14,9 @@
  * same-origin only. The browser never holds the service key.
  */
 import { createClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { isOwner, sameOrigin, userFromRequest } from '../lib/requestAuth'
+import { sendMail, wrapHtml } from '../lib/brevo'
 
 declare const process: { env: Record<string, string | undefined> }
 
@@ -116,6 +118,69 @@ function toRow(input: ProductInput): Record<string, unknown> {
   if (input.images !== undefined) row.images = input.images
   if (input.sort_order !== undefined) row.sort_order = input.sort_order
   return row
+}
+
+/**
+ * "It is back." — the other half of the sold-out waitlist.
+ *
+ * When stock goes from zero to something, everyone who asked is mailed once and
+ * their row is cleared, so a later restock does not mail them again. Capped at
+ * 100 per restock to stay inside Brevo's rate limit.
+ */
+async function notifyRestocked(
+  admin: SupabaseClient,
+  product: { id: string; name: string; slug: string },
+): Promise<number> {
+  const { data, error } = await admin
+    .from('notify_requests')
+    .select('email')
+    .eq('product_id', product.id)
+    .limit(100)
+
+  if (error) return 0
+
+  const emails = ((data ?? []) as { email: string }[]).map((row) => row.email)
+  if (emails.length === 0) return 0
+
+  const site = (process.env.URL ?? 'https://venerable-brioche-912ca4.netlify.app').replace(/\/+$/, '')
+  const link = `${site}/product/${encodeURIComponent(product.slug)}`
+  const mail = { apiKey: process.env.BREVO_API_KEY, from: process.env.ORDERS_FROM_EMAIL }
+
+  const sentTo: string[] = []
+
+  for (const email of emails) {
+    const sent = await sendMail(
+      {
+        to: email,
+        subject: `${product.name} is back — MXT`,
+        text: [
+          `${product.name} is back on the wall.`,
+          '',
+          'Small run, first come. It will go again.',
+          '',
+          link,
+          '',
+          'MXT',
+        ].join('\n'),
+        html: wrapHtml(
+          'It is back',
+          `<p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:rgba(242,242,240,0.75);">
+            ${product.name.replace(/&/g, '&amp;').replace(/</g, '&lt;')} is back on the wall. Small run, first come.
+          </p>
+          <a href="${link}" style="display:inline-block;background:#D6141E;color:#F2F2F0;padding:14px 22px;text-decoration:none;font-size:12px;letter-spacing:2px;text-transform:uppercase;">Take a look</a>`, 
+        ),
+      },
+      mail,
+    )
+
+    if (sent) sentTo.push(email)
+  }
+
+  if (sentTo.length > 0) {
+    await admin.from('notify_requests').delete().eq('product_id', product.id).in('email', sentTo)
+  }
+
+  return sentTo.length
 }
 
 export default async function handler(request: Request): Promise<Response> {
@@ -223,7 +288,147 @@ export default async function handler(request: Request): Promise<Response> {
       if (error.code === '42P01') return json({ error: 'The drops table is missing — run migration 20261204160000_drops.sql in Supabase SQL Editor.' }, 500)
       return json({ error: `Could not read drops: ${error.message} (${error.code})` }, 500)
     }
-    return json({ drops: data ?? [] })
+
+    // Which drops already have an early-access code. The codes themselves are
+    // never sent to the browser, only whether one exists.
+    const { data: codeRows } = await admin.from('drop_codes').select('drop_name')
+    const withCode = new Set(
+      ((codeRows ?? []) as { drop_name: string }[]).map((row) => row.drop_name),
+    )
+
+    return json({
+      drops: ((data ?? []) as { id: string; name: string; opens_at?: string | null }[]).map(
+        (drop) => ({ ...drop, has_code: withCode.has(drop.name) }),
+      ),
+    })
+  }
+
+  // ---- drops: opening time + early-access code ------------------------------
+  if (action === 'schedule_drop') {
+    const name = typeof body.name === 'string' ? body.name.trim() : ''
+    if (!name) return json({ error: 'Drop name is required.' }, 422)
+
+    const opensAtRaw = typeof body.opens_at === 'string' ? body.opens_at.trim() : ''
+    const opensAt = opensAtRaw ? new Date(opensAtRaw) : null
+    if (opensAt && Number.isNaN(opensAt.getTime())) {
+      return json({ error: 'That opening time cannot be read.' }, 422)
+    }
+
+    const { error: dropError } = await admin
+      .from('drops')
+      .update({ opens_at: opensAt ? opensAt.toISOString() : null })
+      .eq('name', name)
+
+    if (dropError) {
+      if (dropError.code === '42703') {
+        return json({ error: 'Run the latest migration — drops has no opening time yet.' }, 500)
+      }
+      return json({ error: `Could not save the opening time: ${dropError.message}` }, 500)
+    }
+
+    const code = typeof body.code === 'string' ? body.code.trim().toUpperCase() : ''
+
+    if (code) {
+      if (code.length < 3 || code.length > 40) {
+        return json({ error: 'A code must be 3 to 40 characters.' }, 422)
+      }
+      const { error: codeError } = await admin
+        .from('drop_codes')
+        .upsert({ drop_name: name, code }, { onConflict: 'drop_name' })
+      if (codeError) {
+        if (codeError.code === '23505') return json({ error: 'That code is already used by another drop.' }, 409)
+        return json({ error: `Could not save the code: ${codeError.message}` }, 500)
+      }
+    } else if (body.clear_code === true) {
+      await admin.from('drop_codes').delete().eq('drop_name', name)
+    }
+
+    return json({ ok: true })
+  }
+
+  // ---- waitlist ------------------------------------------------------------
+  if (action === 'list_waitlist') {
+    const { data, error } = await admin
+      .from('notify_requests')
+      .select('email, created_at, products (name)')
+      .order('created_at', { ascending: false })
+      .limit(300)
+
+    if (error) {
+      if (error.code === '42P01') {
+        return json({ error: 'The waitlist is not set up yet — run the latest migration.' }, 500)
+      }
+      return json({ error: `Could not read the waitlist: ${error.message}` }, 500)
+    }
+
+    const rows = ((data ?? []) as {
+      email: string
+      created_at: string
+      products: { name: string } | { name: string }[] | null
+    }[]).map((row) => {
+      const product = Array.isArray(row.products) ? row.products[0] : row.products
+      return { email: row.email, created_at: row.created_at, product: product?.name ?? '—' }
+    })
+
+    return json({ waitlist: rows })
+  }
+
+  // ---- reviews -------------------------------------------------------------
+  if (action === 'list_reviews') {
+    const { data, error } = await admin
+      .from('reviews')
+      .select('id, customer_name, rating, body, is_approved, created_at, products (name)')
+      .order('created_at', { ascending: false })
+      .limit(100)
+
+    if (error) {
+      if (error.code === '42P01') {
+        return json({ error: 'Reviews are not set up yet — run the latest migration.' }, 500)
+      }
+      return json({ error: `Could not read reviews: ${error.message}` }, 500)
+    }
+
+    const rows = ((data ?? []) as {
+      id: string
+      customer_name: string
+      rating: number
+      body: string
+      is_approved: boolean
+      created_at: string
+      products: { name: string } | { name: string }[] | null
+    }[]).map((row) => {
+      const product = Array.isArray(row.products) ? row.products[0] : row.products
+      return {
+        id: row.id,
+        name: row.customer_name,
+        rating: Number(row.rating),
+        body: row.body,
+        approved: row.is_approved,
+        created_at: row.created_at,
+        product: product?.name ?? '—',
+      }
+    })
+
+    return json({ reviews: rows })
+  }
+
+  if (action === 'approve_review') {
+    const id = typeof body.id === 'string' ? body.id.trim() : ''
+    const approved = body.approved === true
+    if (!id) return json({ error: 'Review id is required.' }, 400)
+
+    const { error } = await admin.from('reviews').update({ is_approved: approved }).eq('id', id)
+    if (error) return json({ error: `Could not update the review: ${error.message}` }, 500)
+    return json({ ok: true })
+  }
+
+  if (action === 'delete_review') {
+    const id = typeof body.id === 'string' ? body.id.trim() : ''
+    if (!id) return json({ error: 'Review id is required.' }, 400)
+
+    const { error } = await admin.from('reviews').delete().eq('id', id)
+    if (error) return json({ error: `Could not delete the review: ${error.message}` }, 500)
+    return json({ ok: true })
   }
 
   // ---- drops: create -------------------------------------------------------
@@ -296,6 +501,15 @@ export default async function handler(request: Request): Promise<Response> {
       return json({ error: 'Nothing to update.' }, 400)
     }
 
+    // Needed before the write to tell a restock (0 → something) from an edit.
+    const { data: beforeRows } = await admin
+      .from('products')
+      .select('stock, name, slug')
+      .eq('id', id)
+      .limit(1)
+
+    const before = ((beforeRows ?? []) as { stock: number; name: string; slug: string }[])[0]
+
     const { data, error: updateError } = await admin
       .from('products')
       .update(row)
@@ -309,7 +523,16 @@ export default async function handler(request: Request): Promise<Response> {
       return json({ error: `Could not update the product: ${updateError.message} (${updateError.code})` }, 500)
     }
 
-    return json({ product: data })
+    let restockEmails = 0
+    if (before && Number(before.stock) <= 0 && typeof row.stock === 'number' && row.stock > 0) {
+      restockEmails = await notifyRestocked(admin, {
+        id,
+        name: typeof row.name === 'string' ? row.name : before.name,
+        slug: typeof row.slug === 'string' ? row.slug : before.slug,
+      })
+    }
+
+    return json({ product: data, restock_emails: restockEmails })
   }
 
   return json({ error: 'Unknown action.' }, 400)

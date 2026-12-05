@@ -21,8 +21,26 @@ import { sendOrderConfirmation, sendStatusUpdate, type StatusEmail } from '../li
 
 declare const process: { env: Record<string, string | undefined> }
 
-const LIST_COLUMNS =
+const BASE_COLUMNS =
   'id, order_number, status, customer_name, customer_phone, customer_email, delivery_method, delivery_state, delivery_address, total_ngn, created_at, paid_at, stock_shortfall_at, confirmation_email_sent_at, payment_channel, user_id, reservation_expires_at'
+
+const LIST_COLUMNS = `${BASE_COLUMNS}, tracking_ref, tracking_courier`
+
+/**
+ * The tracking fields arrived in a later migration. Reading the order desk
+ * before that migration has been run must still work, so the query falls back
+ * to the base columns and treats the reference as empty.
+ */
+function orderQuery(admin: SupabaseClient, columns: string, status: string | null) {
+  let query = admin
+    .from('orders')
+    .select(columns)
+    .order('created_at', { ascending: false })
+    .limit(100)
+
+  if (status) query = query.eq('status', status)
+  return query
+}
 
 type OrderRow = {
   id: string
@@ -42,6 +60,8 @@ type OrderRow = {
   payment_channel: string | null
   user_id: string | null
   reservation_expires_at: string | null
+  tracking_ref: string | null
+  tracking_courier: string | null
 }
 
 type ItemRow = {
@@ -131,15 +151,28 @@ export default async function handler(request: Request): Promise<Response> {
     return json({ error: 'Unknown order.' }, 400)
   }
 
-  const { data, error } = await admin
+  const firstLookup = await admin
     .from('orders')
     .select(LIST_COLUMNS)
     .eq('order_number', orderNumber)
     .limit(1)
 
-  if (error) return json({ error: 'Could not read that order.' }, 500)
+  let lookupRows = (firstLookup.data ?? []) as unknown as OrderRow[]
+  let lookupError = firstLookup.error
 
-  const order = ((data ?? []) as OrderRow[])[0]
+  if (lookupError?.code === '42703') {
+    const fallback = await admin
+      .from('orders')
+      .select(BASE_COLUMNS)
+      .eq('order_number', orderNumber)
+      .limit(1)
+    lookupRows = (fallback.data ?? []) as unknown as OrderRow[]
+    lookupError = fallback.error
+  }
+
+  if (lookupError) return json({ error: 'Could not read that order.' }, 500)
+
+  const order = lookupRows[0]
   if (!order) return json({ error: 'Unknown order.' }, 404)
 
   // ---- money ---------------------------------------------------------------
@@ -206,6 +239,27 @@ export default async function handler(request: Request): Promise<Response> {
     const emailed = await mailStatus(admin, order.id, target, mail)
 
     return json({ ok: true, status: target, emailed, restocked })
+  }
+
+  // ---- the rider's reference -----------------------------------------------
+  if (action === 'set_tracking') {
+    const ref = typeof body.tracking_ref === 'string' ? body.tracking_ref.trim().slice(0, 120) : ''
+    const courier =
+      typeof body.tracking_courier === 'string' ? body.tracking_courier.trim().slice(0, 60) : ''
+
+    const { error: trackingError } = await admin
+      .from('orders')
+      .update({ tracking_ref: ref || null, tracking_courier: courier || null })
+      .eq('id', order.id)
+
+    if (trackingError) {
+      if (trackingError.code === '42703') {
+        return json({ error: 'Run the latest migration — orders has no tracking fields yet.' }, 500)
+      }
+      return json({ error: 'Could not save the tracking reference.' }, 500)
+    }
+
+    return json({ ok: true, tracking_ref: ref || null, tracking_courier: courier || null })
   }
 
   // ---- the receipt, again --------------------------------------------------
@@ -293,21 +347,18 @@ async function returnStock(admin: SupabaseClient, order: OrderRow): Promise<numb
 }
 
 async function listOrders(admin: SupabaseClient, status: string | null): Promise<Response> {
-  let query = admin
-    .from('orders')
-    .select(LIST_COLUMNS)
-    .order('created_at', { ascending: false })
-    .limit(100)
+  const filter = status && RANK[status] !== undefined ? status : null
 
-  if (status && RANK[status] !== undefined) {
-    query = query.eq('status', status)
+  let result = await orderQuery(admin, LIST_COLUMNS, filter)
+  if (result.error?.code === '42703') {
+    result = await orderQuery(admin, BASE_COLUMNS, filter)
   }
 
-  const { data, error } = await query
+  const { data, error } = result
 
   if (error) return json({ error: 'Could not read the orders.' }, 500)
 
-  const orders = (data ?? []) as OrderRow[]
+  const orders = (data ?? []) as unknown as OrderRow[]
   const ids = orders.map((order) => order.id)
   const itemsByOrder = new Map<string, { name: string; qty: number }[]>()
 
@@ -325,7 +376,38 @@ async function listOrders(admin: SupabaseClient, status: string | null): Promise
     }
   }
 
+  // Seven-day picture: how many visits turned into bags, checkouts and money.
+  // A missing funnel_events table (migration not run) simply reads as zero.
+  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
+  const { data: eventRows } = await admin
+    .from('funnel_events')
+    .select('name')
+    .gte('created_at', weekAgo)
+    .limit(5000)
+
+  const counts: Record<string, number> = {}
+  for (const row of (eventRows ?? []) as { name: string }[]) {
+    counts[row.name] = (counts[row.name] ?? 0) + 1
+  }
+
+  const { data: paidRows } = await admin
+    .from('orders')
+    .select('total_ngn')
+    .in('status', [...STOCK_TAKEN])
+    .gte('paid_at', weekAgo)
+
+  const paidThisWeek = (paidRows ?? []) as { total_ngn: number }[]
+  const revenueThisWeek = paidThisWeek.reduce((sum, row) => sum + Number(row.total_ngn), 0)
+
   return json({
+    stats: {
+      views: counts.view_product ?? 0,
+      adds: counts.add_to_cart ?? 0,
+      checkouts: counts.checkout_start ?? 0,
+      orders: counts.order_placed ?? 0,
+      paid: paidThisWeek.length,
+      revenue_ngn: revenueThisWeek,
+    },
     orders: orders.map((order) => ({
       order_number: order.order_number,
       status: order.status,
@@ -342,6 +424,8 @@ async function listOrders(admin: SupabaseClient, status: string | null): Promise
       receipt_sent: Boolean(order.confirmation_email_sent_at),
       payment_channel: order.payment_channel,
       has_account: Boolean(order.user_id),
+      tracking_ref: order.tracking_ref ?? null,
+      tracking_courier: order.tracking_courier ?? null,
       items: itemsByOrder.get(order.id) ?? [],
     })),
   })

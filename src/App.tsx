@@ -13,6 +13,7 @@ import ProductPage from './pages/ProductPage'
 import PolicyPage from './pages/PolicyPage'
 import CheckoutPage from './pages/CheckoutPage'
 import OrderPage from './pages/OrderPage'
+import TrackPage from './pages/TrackPage'
 import AccountPage from './pages/AccountPage'
 import AdminPage from './pages/AdminPage'
 import AdminProductsPage from './pages/AdminProductsPage'
@@ -34,6 +35,7 @@ export default function App() {
               <Route path="/product/:slug" element={<ProductPage />} />
               <Route path="/checkout" element={<CheckoutPage />} />
               <Route path="/order/:orderNumber" element={<OrderPage />} />
+              <Route path="/track" element={<TrackPage />} />
               <Route path="/account" element={<AccountPage />} />
               <Route path="/admin" element={<AdminPage />} />
               <Route path="/admin/products" element={<AdminProductsPage />} />

@@ -1,14 +1,24 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useProducts } from '../hooks/useProducts'
 import { DROP_BLURB, DROP_LABEL } from '../lib/drops'
+import { rememberCode, unlockDrop } from '../lib/earlyAccess'
+import { usePageMeta } from '../lib/seo'
 
 /**
  * Catalog — the categorized view. Products are grouped by drop and shown as
  * full-bleed tiles, like the reference catalog. Tapping a tile opens the shop
  * filtered to that drop.
+ *
+ * Drops with a future opening time are filtered out by `useProducts`. The code
+ * field at the bottom is how someone with early access gets theirs back.
  */
 export default function CatalogPage() {
-  const { products, loadState, errorMessage } = useProducts()
+  const { products, loadState, errorMessage, reload } = useProducts()
+
+  const [code, setCode] = useState('')
+  const [codeState, setCodeState] = useState<'idle' | 'checking' | 'done' | 'error'>('idle')
+  const [codeNote, setCodeNote] = useState('')
 
   const dropNames = Array.from(
     new Set(products.map((product) => product.drop_name).filter(Boolean)),
@@ -18,6 +28,49 @@ export default function CatalogPage() {
     const type = items[0]?.drop_type ?? 'limited'
     return { name, type, items }
   })
+
+  usePageMeta({
+    title: 'Catalog — MXT',
+    description: 'Every MXT drop on the wall, grouped by release. Lagos streetwear caps.',
+    path: '/catalog',
+  })
+
+  async function useCode(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const value = code.trim()
+    if (!value || codeState === 'checking') return
+
+    setCodeState('checking')
+    setCodeNote('')
+
+    try {
+      const response = await fetch('/api/early-access', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: value }),
+      })
+      const data = (await response.json().catch(() => ({}))) as {
+        drop_name?: string
+        error?: string
+      }
+
+      if (!response.ok || !data.drop_name) {
+        setCodeState('error')
+        setCodeNote(data.error ?? 'That code did not work.')
+        return
+      }
+
+      unlockDrop(data.drop_name)
+      rememberCode(value)
+      reload()
+      setCodeState('done')
+      setCode('')
+      setCodeNote(`${data.drop_name} is open for you.`)
+    } catch {
+      setCodeState('error')
+      setCodeNote('Could not reach the server.')
+    }
+  }
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-10 sm:py-14">
@@ -60,6 +113,7 @@ export default function CatalogPage() {
                   <img
                     src={cover}
                     alt=""
+                    loading="lazy"
                     className="absolute inset-0 h-full w-full object-contain p-6 drop-shadow-[0_18px_24px_rgba(0,0,0,0.85)] transition-transform duration-700 ease-out group-hover:scale-[1.04]"
                   />
                 )}
@@ -90,6 +144,46 @@ export default function CatalogPage() {
           )}
         </div>
       )}
+
+      <form onSubmit={useCode} className="mt-12 max-w-sm border-t border-mxt-white/10 pt-6">
+        <label
+          htmlFor="early-code"
+          className="text-[10px] uppercase tracking-[0.25em] text-mxt-white/45"
+        >
+          Got an early-access code?
+        </label>
+        <div className="mt-2 flex items-center gap-2 border-b border-mxt-white/25 pb-2 focus-within:border-mxt-white/60">
+          <input
+            id="early-code"
+            value={code}
+            onChange={(event) => {
+              setCode(event.target.value)
+              setCodeState('idle')
+              setCodeNote('')
+            }}
+            placeholder="CODE"
+            autoComplete="off"
+            className="w-full bg-transparent text-[11px] uppercase tracking-[0.2em] placeholder:text-mxt-white/30 focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={codeState === 'checking' || !code.trim()}
+            className="whitespace-nowrap text-[10px] uppercase tracking-[0.2em] text-mxt-white/70 transition-colors hover:text-mxt-white disabled:opacity-40"
+          >
+            {codeState === 'checking' ? 'Checking…' : 'Unlock'}
+          </button>
+        </div>
+        {codeNote && (
+          <p
+            role="status"
+            className={`mt-2 text-[10px] uppercase tracking-[0.15em] ${
+              codeState === 'error' ? 'text-mxt-red' : 'text-mxt-white/45'
+            }`}
+          >
+            {codeNote}
+          </p>
+        )}
+      </form>
     </main>
   )
 }
