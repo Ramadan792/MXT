@@ -1,4 +1,4 @@
-# MXT — https://venerable-brioche-912ca4.netlify.app
+# MXT — https://mxt-store.netlify.app
 #
 # Public shop: crawl and index freely.
 # Private: the admin desk, the API, checkout, order pages and accounts.
@@ -35,4 +35,4 @@ Disallow: /checkout
 Disallow: /order/
 Disallow: /account
 
-Sitemap: https://venerable-brioche-912ca4.netlify.app/sitemap.xml
+Sitemap: https://mxt-store.netlify.app/sitemap.xml

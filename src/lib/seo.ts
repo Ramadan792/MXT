@@ -10,7 +10,7 @@
  */
 import { useEffect } from 'react'
 
-const SITE_ORIGIN = 'https://venerable-brioche-912ca4.netlify.app'
+const SITE_ORIGIN = 'https://mxt-store.netlify.app'
 const DEFAULT_IMAGE = `${SITE_ORIGIN}/hero.jpg`
 const DEFAULT_TITLE = 'MXT — Caps from Lagos'
 

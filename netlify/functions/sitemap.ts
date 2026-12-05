@@ -9,7 +9,7 @@ import { createClient } from '@supabase/supabase-js'
 
 declare const process: { env: Record<string, string | undefined> }
 
-const FALLBACK_ORIGIN = 'https://venerable-brioche-912ca4.netlify.app'
+const FALLBACK_ORIGIN = 'https://mxt-store.netlify.app'
 
 type ProductRow = { slug: string; updated_at: string | null }
 type DropRow = { name: string; opens_at: string | null }

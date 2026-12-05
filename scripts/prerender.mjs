@@ -19,7 +19,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 const DIST = 'dist'
-const FALLBACK_ORIGIN = 'https://venerable-brioche-912ca4.netlify.app'
+const FALLBACK_ORIGIN = 'https://mxt-store.netlify.app'
 // `URL` is the site's primary production address; DEPLOY_PRIME_URL is a preview
 // deploy and must never end up in a canonical tag.
 const ORIGIN = (process.env.URL || FALLBACK_ORIGIN).replace(/\/+$/, '')

@@ -142,7 +142,7 @@ async function notifyRestocked(
   const emails = ((data ?? []) as { email: string }[]).map((row) => row.email)
   if (emails.length === 0) return 0
 
-  const site = (process.env.URL ?? 'https://venerable-brioche-912ca4.netlify.app').replace(/\/+$/, '')
+  const site = (process.env.URL ?? 'https://mxt-store.netlify.app').replace(/\/+$/, '')
   const link = `${site}/product/${encodeURIComponent(product.slug)}`
   const mail = { apiKey: process.env.BREVO_API_KEY, from: process.env.ORDERS_FROM_EMAIL }
 
