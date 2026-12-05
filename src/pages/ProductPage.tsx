@@ -90,7 +90,10 @@ export default function ProductPage() {
       '@context': 'https://schema.org',
       '@type': 'Product',
       name: product.name,
-      image: product.images,
+      // Schema.org wants absolute URLs; the catalogue stores paths like /wall/x.webp.
+      image: product.images.map((src) =>
+        /^https?:/i.test(src) ? src : `${SITE_ORIGIN}${src.startsWith('/') ? '' : '/'}${src}`,
+      ),
       description: `${product.name} — foam-front trucker cap from the ${product.drop_name} drop, Lagos.`,
       brand: { '@type': 'Brand', name: 'MXT' },
       offers: {

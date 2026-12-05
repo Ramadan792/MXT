@@ -62,6 +62,12 @@ function naira(amount) {
   return `₦${Number(amount).toLocaleString('en-NG')}`
 }
 
+/** Schema.org needs absolute image URLs; the catalogue stores site paths. */
+function absoluteImages(images) {
+  if (!Array.isArray(images)) return undefined
+  return images.map((src) => (/^https?:/i.test(src) ? src : `${ORIGIN}${src.startsWith('/') ? '' : '/'}${src}`))
+}
+
 /** Read VITE_* values from .env for local builds; Netlify passes them in env. */
 async function loadEnv() {
   if (process.env.VITE_SUPABASE_URL) return
@@ -348,7 +354,7 @@ async function main() {
       description: `${product.name} from the ${product.drop_name} drop. ${naira(
         product.price_ngn,
       )}. Foam-front trucker cap, delivered nationwide or collected in Lagos.`,
-      image: Array.isArray(product.images) ? product.images[0] : undefined,
+      image: absoluteImages(product.images)?.[0],
       type: 'product',
       extra: `<p style="line-height:1.6;color:rgba(242,242,240,0.75);">${esc(
         naira(product.price_ngn),
@@ -357,7 +363,7 @@ async function main() {
         '@context': 'https://schema.org',
         '@type': 'Product',
         name: product.name,
-        image: Array.isArray(product.images) ? product.images : undefined,
+        image: absoluteImages(product.images),
         description: `${product.name} — foam-front trucker cap from the ${product.drop_name} drop, Lagos.`,
         brand: { '@type': 'Brand', name: 'MXT' },
         offers: {
