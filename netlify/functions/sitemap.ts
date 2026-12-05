@@ -12,6 +12,7 @@ declare const process: { env: Record<string, string | undefined> }
 const FALLBACK_ORIGIN = 'https://venerable-brioche-912ca4.netlify.app'
 
 type ProductRow = { slug: string; updated_at: string | null }
+type DropRow = { name: string; opens_at: string | null }
 
 /** Keep in step with src/lib/policies.ts. */
 const POLICIES: { slug: string; updated: string }[] = [
@@ -55,13 +56,26 @@ export default async function handler(request: Request): Promise<Response> {
     const admin = createClient(url, serviceKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     })
-    const { data } = await admin
-      .from('products')
-      .select('slug, updated_at')
-      .eq('is_active', true)
-      .order('sort_order', { ascending: true })
+    const [{ data }, { data: drops }] = await Promise.all([
+      admin
+        .from('products')
+        .select('slug, updated_at, drop_name')
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true }),
+      admin.from('drops').select('name, opens_at'),
+    ])
 
-    products = (data ?? []) as ProductRow[]
+    // A cap from a drop that has not opened yet is not a page anyone should
+    // be sent to — the product page refuses to render it until it opens.
+    const closed = new Set(
+      ((drops ?? []) as DropRow[])
+        .filter((drop) => drop.opens_at && new Date(drop.opens_at) > new Date())
+        .map((drop) => drop.name),
+    )
+
+    products = ((data ?? []) as (ProductRow & { drop_name: string })[]).filter(
+      (product) => !closed.has(product.drop_name),
+    )
   }
 
   const body = [
