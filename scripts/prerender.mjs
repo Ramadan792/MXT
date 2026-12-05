@@ -165,10 +165,13 @@ function render(template, page) {
 
 async function emit(template, page) {
   const markup = render(template, page)
+  // Flat `shop.html`, not `shop/index.html`: Netlify's pretty URLs 301
+  // /shop -> /shop/ for a directory index, which would leave every canonical
+  // tag pointing at a redirect. A flat file serves /shop directly with a 200.
   const target =
     page.path === '/'
       ? join(DIST, 'index.html')
-      : join(DIST, page.path.replace(/^\//, ''), 'index.html')
+      : join(DIST, `${page.path.replace(/^\//, '')}.html`)
 
   await mkdir(dirname(target), { recursive: true })
   await writeFile(target, markup, 'utf8')
