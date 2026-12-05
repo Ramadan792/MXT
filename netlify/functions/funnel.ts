@@ -8,6 +8,7 @@
  * events of one visit. Anything not on the allowlist is dropped.
  */
 import { createClient } from '@supabase/supabase-js'
+import { throttle } from '../lib/throttle'
 
 declare const process: { env: Record<string, string | undefined> }
 
@@ -42,6 +43,14 @@ export default async function handler(request: Request): Promise<Response> {
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
+
+  // A page view is cheap, a loop of them is not.
+  const limited = await throttle(admin, request, {
+    bucket: 'funnel',
+    limit: 240,
+    windowSeconds: 3600,
+  })
+  if (limited) return limited
 
   // Analytics must never break the shop: a missing table is not an error here.
   await admin.from('funnel_events').insert({

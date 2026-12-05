@@ -48,6 +48,12 @@ export default async function handler(): Promise<Response> {
       admin.from('reviews').select('id').eq('is_approved', false),
     ])
 
+  // Housekeeping: spent rate-limit windows are dead weight after two days.
+  await admin
+    .from('rate_limits')
+    .delete()
+    .lt('window_start', new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString())
+
   const paid = (paidRows ?? []) as { total_ngn: number; confirmation_email_sent_at: string | null }[]
   const revenue = paid.reduce((sum, row) => sum + Number(row.total_ngn), 0)
   const missingReceipt = paid.filter((row) => !row.confirmation_email_sent_at).length

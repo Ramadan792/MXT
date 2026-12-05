@@ -10,6 +10,7 @@
  * and a wrong code learns nothing.
  */
 import { createClient } from '@supabase/supabase-js'
+import { throttle } from '../lib/throttle'
 
 declare const process: { env: Record<string, string | undefined> }
 
@@ -41,6 +42,14 @@ export default async function handler(request: Request): Promise<Response> {
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
+
+  // Codes are short and guessable if the endpoint is free to loop.
+  const limited = await throttle(admin, request, {
+    bucket: 'early-access',
+    limit: 30,
+    windowSeconds: 3600,
+  })
+  if (limited) return limited
 
   const { data, error } = await admin
     .from('drop_codes')

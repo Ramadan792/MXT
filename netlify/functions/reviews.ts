@@ -7,6 +7,7 @@
  * public until the owner approves it in the product desk.
  */
 import { createClient } from '@supabase/supabase-js'
+import { throttle } from '../lib/throttle'
 
 declare const process: { env: Record<string, string | undefined> }
 
@@ -71,6 +72,15 @@ export default async function handler(request: Request): Promise<Response> {
   if (request.method !== 'POST') {
     return json({ error: 'Method not allowed' }, 405)
   }
+
+  // Reading reviews stays open; writing them is budgeted, so a paid order
+  // cannot be used to fill the approval queue.
+  const limited = await throttle(admin, request, {
+    bucket: 'reviews',
+    limit: 5,
+    windowSeconds: 3600,
+  })
+  if (limited) return limited
 
   let body: Record<string, unknown>
   try {

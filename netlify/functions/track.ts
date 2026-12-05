@@ -9,6 +9,7 @@
  * email, no address.
  */
 import { createClient } from '@supabase/supabase-js'
+import { throttle } from '../lib/throttle'
 
 declare const process: { env: Record<string, string | undefined> }
 
@@ -75,6 +76,16 @@ export default async function handler(request: Request): Promise<Response> {
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
+
+  // The phone number is the only password on an order here, so the lookup is
+  // budgeted: a sequential MXT-#### and a guessed suffix should not be free.
+  const limited = await throttle(admin, request, {
+    bucket: 'track',
+    limit: 20,
+    windowSeconds: 3600,
+    scope: orderNumber,
+  })
+  if (limited) return limited
 
   const { data, error } = await admin
     .from('orders')

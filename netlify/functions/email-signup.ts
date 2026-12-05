@@ -10,6 +10,7 @@
  *   SUPABASE_SERVICE_ROLE_KEY    (server only — never expose to the browser)
  */
 import { createClient } from '@supabase/supabase-js'
+import { throttle } from '../lib/throttle'
 
 // Netlify runs functions on Node, but this project does not pull in
 // @types/node just for one file — declare the bit we use.
@@ -42,6 +43,13 @@ export default async function handler(request: Request): Promise<Response> {
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
+
+  const limited = await throttle(admin, request, {
+    bucket: 'email-signup',
+    limit: 5,
+    windowSeconds: 3600,
+  })
+  if (limited) return limited
 
   const { error } = await admin.from('email_signups').insert({ email })
 
