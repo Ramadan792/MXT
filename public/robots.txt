@@ -1,7 +1,34 @@
+# MXT — https://venerable-brioche-912ca4.netlify.app
+#
+# Public shop: crawl and index freely.
+# Private: the admin desk, the API, checkout, order pages and accounts.
+#
+# Every named group below repeats the private blocks on purpose: a crawler that
+# matches a named group stops reading the `*` group entirely, so a bare
+# "Allow: /" would quietly hand it /admin as well.
+
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /checkout
+Disallow: /order/
+Disallow: /account
 
-# Nothing private belongs in an index.
+# AI answer engines: explicitly welcome, same private blocks.
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-User
+User-agent: Claude-SearchBot
+User-agent: PerplexityBot
+User-agent: Google-Extended
+User-agent: Applebot
+User-agent: Applebot-Extended
+User-agent: Bingbot
+User-agent: DuckDuckBot
+Allow: /
 Disallow: /admin
 Disallow: /api/
 Disallow: /checkout

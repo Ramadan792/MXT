@@ -5,6 +5,7 @@ import { formatNaira } from '../lib/format'
 import { fetchMyOrders } from '../lib/ordersApi'
 import type { MyOrder } from '../lib/ordersApi'
 import { statusLabel } from '../lib/orderStatus'
+import { usePageMeta } from '../lib/seo'
 
 const fieldClass =
   'w-full rounded-md border border-mxt-white/15 bg-transparent px-4 py-3.5 text-sm text-mxt-white placeholder:text-mxt-white/40 transition-colors focus:border-mxt-white/50 focus:outline-none'
@@ -17,6 +18,13 @@ const fieldClass =
  * shows who they are and lets them change the name shown on it.
  */
 export default function AccountPage() {
+  usePageMeta({
+    title: 'Your account — MXT',
+    description: 'Sign in to MXT to see your orders and the name on them.',
+    path: '/account',
+    noindex: true,
+  })
+
   const {
     user,
     loading,

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePageMeta } from '../lib/seo'
 import { supabase } from '../lib/supabase'
 import { toWhatsAppNumber } from '../lib/whatsapp'
 
@@ -12,6 +13,13 @@ const EMPTY_FORM = { name: '', email: '', phone: '', comment: '' }
  * underneath the form as well.
  */
 export default function ContactPage() {
+  usePageMeta({
+    title: 'Contact MXT — Lagos, Nigeria',
+    description:
+      'Message MXT about an order, a size, a delivery or a drop. The shop answers on WhatsApp, and pickup in Lagos is arranged the same way.',
+    path: '/contact',
+  })
+
   const [displayNumber, setDisplayNumber] = useState<string | null>(null)
   const [waNumber, setWaNumber] = useState<string | null>(null)
   const [form, setForm] = useState(EMPTY_FORM)

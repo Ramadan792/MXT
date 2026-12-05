@@ -4,6 +4,7 @@ import { useAuth } from '../lib/authContext'
 import { formatNaira } from '../lib/format'
 import { statusLabel } from '../lib/orderStatus'
 import { authHeaders } from '../lib/ordersApi'
+import { usePageMeta } from '../lib/seo'
 
 type AdminOrder = {
   order_number: string
@@ -127,6 +128,8 @@ const buttonOff = `${buttonBase} border-mxt-white/25 text-mxt-white/70 hover:bor
  * the Supabase table editor on a phone.
  */
 export default function AdminPage() {
+  usePageMeta({ title: 'Admin — MXT', path: '/admin', noindex: true })
+
   const { user, loading } = useAuth()
 
   const [orders, setOrders] = useState<AdminOrder[]>([])

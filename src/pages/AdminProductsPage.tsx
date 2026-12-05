@@ -3,6 +3,7 @@ import { Link, Navigate } from 'react-router-dom'
 import { useAuth } from '../lib/authContext'
 import { formatNaira } from '../lib/format'
 import { authHeaders } from '../lib/ordersApi'
+import { usePageMeta } from '../lib/seo'
 import type { Drop, DropType, Product } from '../types/database'
 
 type ProductDraft = {
@@ -206,6 +207,8 @@ function DropRow({
 }
 
 export default function AdminProductsPage() {
+  usePageMeta({ title: 'Admin — products — MXT', path: '/admin/products', noindex: true })
+
   const { user, loading } = useAuth()
   const [products, setProducts] = useState<Product[]>([])
   const [drops, setDrops] = useState<Drop[]>([])

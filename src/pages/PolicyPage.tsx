@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router-dom'
 import { findPolicy } from '../lib/policies'
+import { usePageMeta } from '../lib/seo'
 
 /**
  * A single policy page, e.g. /policies/privacy-policy.
@@ -7,6 +8,15 @@ import { findPolicy } from '../lib/policies'
 export default function PolicyPage() {
   const { slug } = useParams<{ slug: string }>()
   const policy = findPolicy(slug)
+
+  usePageMeta({
+    title: policy ? `${policy.title} — MXT` : 'Page not found — MXT',
+    description: policy
+      ? `${policy.title} for MXT, a headwear label in Lagos, Nigeria. Last updated ${policy.updated}.`
+      : undefined,
+    path: `/policies/${slug ?? ''}`,
+    noindex: !policy,
+  })
 
   if (!policy) {
     return (

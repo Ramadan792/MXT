@@ -9,6 +9,7 @@ import { NIGERIAN_STATES } from '../lib/states'
 import { supabase } from '../lib/supabase'
 import { authHeaders } from '../lib/ordersApi'
 import { earlyCode } from '../lib/earlyAccess'
+import { usePageMeta } from '../lib/seo'
 import { trackEvent } from '../lib/track'
 
 type DeliveryMethod = 'delivery' | 'pickup'
@@ -30,6 +31,13 @@ const labelClass = 'mb-2 block text-[10px] uppercase tracking-[0.3em] text-mxt-w
 export default function CheckoutPage() {
   const { items, subtotal, clear, setOpen } = useCart()
   const navigate = useNavigate()
+
+  usePageMeta({
+    title: 'Checkout — MXT',
+    description: 'Name, phone, delivery and payment for your MXT order.',
+    path: '/checkout',
+    noindex: true,
+  })
 
   const [form, setForm] = useState({
     name: '',
