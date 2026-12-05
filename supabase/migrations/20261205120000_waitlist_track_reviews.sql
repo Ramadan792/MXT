@@ -116,3 +116,7 @@ revoke all on public.funnel_events from anon, authenticated;
 
 create index if not exists funnel_events_name_idx
   on public.funnel_events (name, created_at desc);
+
+-- PostgREST keeps its own schema cache; ask it to pick the new tables up now
+-- instead of answering "Could not find the table" until the next restart.
+notify pgrst, 'reload schema';
