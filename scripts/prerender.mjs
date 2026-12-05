@@ -350,10 +350,12 @@ async function main() {
     })),
     ...products.map((product) => ({
       path: `/product/${product.slug}`,
-      title: `${product.name} — MXT`,
-      description: `${product.name} from the ${product.drop_name} drop. ${naira(
+      // The cap is a cap: every product title carries the category next to the
+      // brand so "MXT" alone is never the only thing in the result.
+      title: `${product.name} cap — MXT Lagos`,
+      description: `${product.name} is a foam-front trucker cap from the ${product.drop_name} drop. ${naira(
         product.price_ngn,
-      )}. Foam-front trucker cap, delivered nationwide or collected in Lagos.`,
+      )}. Delivered nationwide in Nigeria or collected in Lagos.`,
       image: absoluteImages(product.images)?.[0],
       type: 'product',
       extra: `<p style="line-height:1.6;color:rgba(242,242,240,0.75);">${esc(
@@ -364,7 +366,7 @@ async function main() {
         '@type': 'Product',
         name: product.name,
         image: absoluteImages(product.images),
-        description: `${product.name} — foam-front trucker cap from the ${product.drop_name} drop, Lagos.`,
+        description: `${product.name} is a foam-front trucker cap from the ${product.drop_name} drop, made in small numbers in Lagos, Nigeria.`,
         brand: { '@type': 'Brand', name: 'MXT' },
         offers: {
           '@type': 'Offer',

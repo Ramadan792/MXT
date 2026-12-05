@@ -6,9 +6,9 @@ import { SITE_ORIGIN, usePageMeta } from '../lib/seo'
  */
 export default function HomePage() {
   usePageMeta({
-    title: 'MXT — Limited caps from Lagos',
+    title: 'MXT — Limited streetwear caps from Lagos',
     description:
-      'MXT makes limited runs of foam-front trucker caps in Lagos. Small drops, delivered nationwide or collected in Lagos.',
+      'MXT drops small runs of foam-front trucker caps in Lagos, Nigeria. Shop the current drop, pay by bank transfer, and get nationwide delivery or pickup in Lagos.',
     path: '/',
     jsonLd: {
       '@context': 'https://schema.org',
@@ -24,8 +24,6 @@ export default function HomePage() {
 
   return (
     <section className="relative flex min-h-[calc(100svh-4.5rem)] items-end justify-center overflow-hidden pb-[18vh]">
-      <h1 className="sr-only">MXT — limited caps from Lagos</h1>
-
       <img
         src="/hero.jpg"
         alt=""
@@ -38,12 +36,27 @@ export default function HomePage() {
         className="absolute inset-0 bg-gradient-to-b from-mxt-black/40 via-transparent to-mxt-black/80"
       />
 
-      <Link
-        to="/shop"
-        className="relative z-10 rounded-md border border-mxt-white/80 px-8 py-3 text-sm text-mxt-white transition-colors hover:bg-mxt-white hover:text-mxt-black"
-      >
-        Shop
-      </Link>
+      <div className="relative z-10 flex max-w-sm flex-col items-center gap-7 px-6 text-center">
+        <Link
+          to="/shop"
+          className="rounded-md border border-mxt-white/80 px-8 py-3 text-sm text-mxt-white transition-colors hover:bg-mxt-white hover:text-mxt-black"
+        >
+          Shop
+        </Link>
+
+        {/* Plain sentences, not decoration: this is what a search engine or an
+            answer engine has to quote when someone asks what MXT sells. */}
+        <div>
+          <h1 className="font-display text-2xl uppercase leading-[1.05] tracking-[0.06em]">
+            MXT — caps out of Lagos
+          </h1>
+          <p className="mt-3 text-sm leading-relaxed text-mxt-white/60">
+            MXT is a streetwear label in Lagos, Nigeria, making small runs of foam-front trucker
+            caps. Each drop is limited, and when a cap is gone it is gone. Caps ship nationwide or
+            get collected in Lagos, paid by bank transfer.
+          </p>
+        </div>
+      </div>
     </section>
   )
 }

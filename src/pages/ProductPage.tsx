@@ -94,7 +94,7 @@ export default function ProductPage() {
       image: product.images.map((src) =>
         /^https?:/i.test(src) ? src : `${SITE_ORIGIN}${src.startsWith('/') ? '' : '/'}${src}`,
       ),
-      description: `${product.name} — foam-front trucker cap from the ${product.drop_name} drop, Lagos.`,
+      description: `${product.name} is a foam-front trucker cap from the ${product.drop_name} drop, made in small numbers in Lagos, Nigeria.`,
       brand: { '@type': 'Brand', name: 'MXT' },
       offers: {
         '@type': 'Offer',
@@ -108,9 +108,9 @@ export default function ProductPage() {
   }, [product])
 
   usePageMeta({
-    title: product ? `${product.name} — MXT` : 'MXT',
+    title: product ? `${product.name} cap — MXT Lagos` : 'MXT caps',
     description: product
-      ? `${product.name} from ${product.drop_name}. ${formatNaira(product.price_ngn)}. Foam-front trucker cap, delivered or collected in Lagos.`
+      ? `${product.name} is a foam-front trucker cap from the ${product.drop_name} drop. ${formatNaira(product.price_ngn)}. Delivered nationwide in Nigeria or collected in Lagos.`
       : undefined,
     path: `/product/${slug ?? ''}`,
     image: product?.images?.[0],
