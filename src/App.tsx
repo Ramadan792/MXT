@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router-dom'
+import { Routes, Route, Navigate } from 'react-router-dom'
 import CartDrawer from './components/CartDrawer'
 import MusicPlayer from './components/MusicPlayer'
 import SiteHeader from './components/SiteHeader'
@@ -39,6 +39,9 @@ export default function App() {
               <Route path="/account" element={<AccountPage />} />
               <Route path="/admin" element={<AdminPage />} />
               <Route path="/admin/products" element={<AdminProductsPage />} />
+              {/* A mistyped path (/catalog/admin, /shopp) would otherwise render an
+                  empty shell between the header and footer. Send it home. */}
+              <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </div>
 
