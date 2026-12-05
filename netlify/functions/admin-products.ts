@@ -121,6 +121,17 @@ function toRow(input: ProductInput): Record<string, unknown> {
 }
 
 /**
+ * A cap may only be filed under a drop that already exists.
+ *
+ * Naming a drop that is not in the drops table used to invent one on the fly,
+ * which then showed up nowhere the owner could manage it.
+ */
+async function dropExists(admin: SupabaseClient, name: string): Promise<boolean> {
+  const { data } = await admin.from('drops').select('id').eq('name', name).limit(1)
+  return ((data ?? []) as { id: string }[]).length > 0
+}
+
+/**
  * "It is back." — the other half of the sold-out waitlist.
  *
  * When stock goes from zero to something, everyone who asked is mailed once and
@@ -452,9 +463,93 @@ export default async function handler(request: Request): Promise<Response> {
   if (action === 'delete_drop') {
     const id = typeof body.id === 'string' ? body.id.trim() : ''
     if (!id) return json({ error: 'Drop id is required.' }, 400)
+
+    const { data: rows } = await admin.from('drops').select('name').eq('id', id).limit(1)
+    const drop = ((rows ?? []) as { name: string }[])[0]
+    if (!drop) return json({ error: 'That drop is already gone.' }, 404)
+
+    // Caps point at their drop by name, so deleting a drop that still holds
+    // caps would orphan them. Move or delete them first.
+    const { count } = await admin
+      .from('products')
+      .select('id', { count: 'exact', head: true })
+      .eq('drop_name', drop.name)
+
+    if ((count ?? 0) > 0) {
+      return json(
+        { error: `${drop.name} still holds ${count} cap${count === 1 ? '' : 's'}. Move or delete them first, or take the drop off the shelf.` },
+        409,
+      )
+    }
+
+    await admin.from('drop_codes').delete().eq('drop_name', drop.name)
     const { error } = await admin.from('drops').delete().eq('id', id)
-    if (error) return json({ error: 'Could not delete the drop.' }, 500)
+    if (error) return json({ error: `Could not delete the drop: ${error.message}` }, 500)
     return json({ ok: true })
+  }
+
+  // ---- a whole drop on or off the wall -------------------------------------
+  if (action === 'set_drop_shelf') {
+    const name = typeof body.name === 'string' ? body.name.trim() : ''
+    const active = body.active === true
+    if (!name) return json({ error: 'Drop name is required.' }, 400)
+
+    const { data, error } = await admin
+      .from('products')
+      .update({ is_active: active })
+      .eq('drop_name', name)
+      .select('id')
+
+    if (error) return json({ error: `Could not move the drop: ${error.message}` }, 500)
+
+    const moved = (data ?? []).length
+    return json({
+      ok: true,
+      moved,
+      message:
+        moved === 0
+          ? `${name} has no caps in it yet.`
+          : `${name} ${active ? 'back on the wall' : 'off the wall'} — ${moved} cap${moved === 1 ? '' : 's'}.`,
+    })
+  }
+
+  // ---- delete a cap ---------------------------------------------------------
+  if (action === 'delete_product') {
+    const id = typeof body.id === 'string' ? body.id.trim() : ''
+    if (!id) return json({ error: 'Product id is required.' }, 400)
+
+    const { data: beforeRows } = await admin
+      .from('products')
+      .select('name')
+      .eq('id', id)
+      .limit(1)
+    const before = ((beforeRows ?? []) as { name: string }[])[0]
+    if (!before) return json({ error: 'That cap is already gone.' }, 404)
+
+    await admin.from('notify_requests').delete().eq('product_id', id)
+    const { error } = await admin.from('products').delete().eq('id', id)
+
+    if (!error) {
+      return json({ ok: true, deleted: true, message: `${before.name} deleted.` })
+    }
+
+    // Past orders point at the product row. A cap that has been sold cannot be
+    // deleted without breaking those orders, so it comes off the shelf instead
+    // and stays in the books.
+    if (error.code === '23503') {
+      const { error: hideError } = await admin
+        .from('products')
+        .update({ is_active: false })
+        .eq('id', id)
+      if (hideError) return json({ error: `Could not remove it: ${error.message}` }, 500)
+      return json({
+        ok: true,
+        deleted: false,
+        message: `${before.name} appears on past orders, so it stays in the books — it is off the shelf instead.`,
+      })
+    }
+
+    return json({ error: `Could not delete the product: ${error.message} (${error.code})` }, 500)
   }
 
   // ---- create --------------------------------------------------------------
@@ -464,7 +559,10 @@ export default async function handler(request: Request): Promise<Response> {
     if (error) return json({ error }, 422)
 
     if (input.drop_name) {
-      await admin.from('drops').upsert({ name: input.drop_name.trim() }, { onConflict: 'name', ignoreDuplicates: true })
+      const dropName = input.drop_name.trim()
+      if (!(await dropExists(admin, dropName))) {
+        return json({ error: `There is no drop called “${dropName}”. Create it under Drops first.` }, 422)
+      }
     }
 
     const row = toRow(input)
@@ -493,7 +591,10 @@ export default async function handler(request: Request): Promise<Response> {
     if (error) return json({ error }, 422)
 
     if (input.drop_name) {
-      await admin.from('drops').upsert({ name: input.drop_name.trim() }, { onConflict: 'name', ignoreDuplicates: true })
+      const dropName = input.drop_name.trim()
+      if (!(await dropExists(admin, dropName))) {
+        return json({ error: `There is no drop called “${dropName}”. Create it under Drops first.` }, 422)
+      }
     }
 
     const row = toRow(input)

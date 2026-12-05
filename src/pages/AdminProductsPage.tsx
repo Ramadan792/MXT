@@ -95,17 +95,45 @@ function toLocalInput(iso: string | null | undefined): string {
  */
 function DropRow({
   drop,
+  capCount,
   onDelete,
+  onShelfChanged,
   onSaved,
 }: {
   drop: Drop
+  capCount: number
   onDelete: () => void
+  onShelfChanged: (message: string) => void
   onSaved: () => void
 }) {
   const [opensAt, setOpensAt] = useState(toLocalInput(drop.opens_at))
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
+
+  async function shelf(active: boolean) {
+    setBusy(true)
+    setNote('')
+    try {
+      const response = await fetch('/api/admin-products', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+        body: JSON.stringify({ action: 'set_drop_shelf', name: drop.name, active }),
+      })
+      const data = (await response.json().catch(() => null)) as
+        | { message?: string; error?: string }
+        | null
+      if (!response.ok) {
+        setNote(data?.error ?? 'Could not move the drop.')
+        return
+      }
+      onShelfChanged(data?.message ?? 'Done.')
+    } catch {
+      setNote('Could not reach the server.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function save(clearCode: boolean) {
     setBusy(true)
@@ -140,8 +168,13 @@ function DropRow({
   return (
     <li className="py-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-sm uppercase tracking-wide">{drop.name}</span>
-        <div className="flex items-center gap-3">
+        <span className="text-sm uppercase tracking-wide">
+          {drop.name}
+          <span className="ml-2 text-[9px] uppercase tracking-[0.2em] text-mxt-white/35">
+            {capCount} cap{capCount === 1 ? '' : 's'}
+          </span>
+        </span>
+        <div className="flex flex-wrap items-center gap-3">
           {drop.has_code && (
             <span className="text-[9px] uppercase tracking-[0.2em] text-mxt-white/40">
               code set
@@ -150,6 +183,22 @@ function DropRow({
           <span className="text-[9px] uppercase tracking-[0.2em] text-mxt-white/40">
             {drop.opens_at ? 'scheduled' : 'live'}
           </span>
+          <button
+            type="button"
+            onClick={() => void shelf(false)}
+            disabled={busy || capCount === 0}
+            className={buttonOff}
+          >
+            Off shelf
+          </button>
+          <button
+            type="button"
+            onClick={() => void shelf(true)}
+            disabled={busy || capCount === 0}
+            className={buttonOff}
+          >
+            Back on shelf
+          </button>
           <button type="button" onClick={onDelete} disabled={busy} className={buttonOff}>
             Delete
           </button>
@@ -361,6 +410,55 @@ export default function AdminProductsPage() {
       setNote('Could not reach the server.')
     } finally {
       setDropBusy(false)
+    }
+  }
+
+  /** One cap on or off the wall, without opening the whole form. */
+  async function setProductActive(product: Product, active: boolean) {
+    setNote('')
+    try {
+      const response = await fetch('/api/admin-products', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+        body: JSON.stringify({ action: 'update', id: product.id, product: { is_active: active } }),
+      })
+      const data = (await response.json().catch(() => null)) as { error?: string } | null
+      if (!response.ok) {
+        setNote(data?.error ?? 'That did not go through.')
+        return
+      }
+      setProducts((current) =>
+        current.map((item) => (item.id === product.id ? { ...item, is_active: active } : item)),
+      )
+      setNote(`${product.name} ${active ? 'back on the wall' : 'off the wall'}.`)
+    } catch {
+      setNote('Could not reach the server.')
+    }
+  }
+
+  async function deleteProduct(product: Product) {
+    if (!window.confirm(`Delete ${product.name}? This cannot be undone.`)) return
+
+    setNote('')
+    try {
+      const response = await fetch('/api/admin-products', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+        body: JSON.stringify({ action: 'delete_product', id: product.id }),
+      })
+      const data = (await response.json().catch(() => null)) as
+        | { message?: string; error?: string }
+        | null
+      if (!response.ok) {
+        setNote(data?.error ?? 'Could not delete it.')
+        return
+      }
+      setNote(data?.message ?? 'Deleted.')
+      if (editingId === product.id) startNew()
+      await load()
+      await loadDrops()
+    } catch {
+      setNote('Could not reach the server.')
     }
   }
 
@@ -687,7 +785,12 @@ export default function AdminProductsPage() {
               <DropRow
                 key={drop.id}
                 drop={drop}
+                capCount={products.filter((product) => product.drop_name === drop.name).length}
                 onDelete={() => void deleteDrop(drop.id)}
+                onShelfChanged={(message) => {
+                  setNote(message)
+                  void load()
+                }}
                 onSaved={() => void loadDrops()}
               />
             ))}
@@ -845,25 +948,28 @@ export default function AdminProductsPage() {
           </div>
 
           <label className="block">
-            <span className="text-[10px] uppercase tracking-[0.2em] text-mxt-white/45">Drop name</span>
-            <input
-              type="text"
-              list="drop-name-options"
+            <span className="text-[10px] uppercase tracking-[0.2em] text-mxt-white/45">Drop</span>
+            <select
               value={draft.drop_name}
-              onChange={(event) => setDraft((current) => ({ ...current, drop_name: event.target.value }))}
-              className="mt-1 w-full border border-mxt-white/20 bg-transparent px-3 py-2 text-sm"
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, drop_name: event.target.value }))
+              }
+              className="mt-1 w-full border border-mxt-white/20 bg-mxt-black px-3 py-2 text-sm"
               required
-            />
-            <datalist id="drop-name-options">
+            >
+              <option value="">Choose a drop</option>
               {drops.map((drop) => (
-                <option key={drop.id} value={drop.name} />
+                <option key={drop.id} value={drop.name}>
+                  {drop.name}
+                </option>
               ))}
-              {Array.from(new Set(products.map((p) => p.drop_name).filter(Boolean)))
-                .filter((name) => !drops.some((drop) => drop.name === name))
-                .map((name) => (
-                  <option key={name} value={name} />
-                ))}
-            </datalist>
+              {draft.drop_name && !drops.some((drop) => drop.name === draft.drop_name) && (
+                <option value={draft.drop_name}>{draft.drop_name} (not a drop)</option>
+              )}
+            </select>
+            <span className="mt-1 block text-[9px] uppercase leading-relaxed tracking-[0.15em] text-mxt-white/30">
+              Only drops you have created. Add one above first.
+            </span>
           </label>
 
           <div className="grid grid-cols-2 gap-3">
@@ -973,12 +1079,28 @@ export default function AdminProductsPage() {
                   <div className="text-right">
                     <p className="font-display text-base tracking-wide">{formatNaira(product.price_ngn)}</p>
                     <p className="text-[10px] uppercase tracking-[0.2em] text-mxt-white/40">
-                      {product.stock} in stock · {product.is_active ? 'active' : 'hidden'}
+                      {product.stock} in stock · {product.is_active ? 'on the wall' : 'off the wall'}
                     </p>
                   </div>
-                  <button type="button" onClick={() => startEdit(product)} className={buttonOff}>
-                    Edit
-                  </button>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => startEdit(product)} className={buttonOff}>
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void setProductActive(product, !product.is_active)}
+                      className={buttonOff}
+                    >
+                      {product.is_active ? 'Off shelf' : 'On shelf'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void deleteProduct(product)}
+                      className={buttonOff}
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>
