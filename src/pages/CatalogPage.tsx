@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useProducts } from '../hooks/useProducts'
 import { DROP_BLURB, DROP_LABEL } from '../lib/drops'
 import { rememberCode, unlockDrop } from '../lib/earlyAccess'
@@ -15,6 +15,7 @@ import { usePageMeta } from '../lib/seo'
  */
 export default function CatalogPage() {
   const { products, loadState, errorMessage, reload } = useProducts()
+  const navigate = useNavigate()
 
   const [code, setCode] = useState('')
   const [codeState, setCodeState] = useState<'idle' | 'checking' | 'done' | 'error'>('idle')
@@ -66,6 +67,9 @@ export default function CatalogPage() {
       setCodeState('done')
       setCode('')
       setCodeNote(`${data.drop_name} is open for you.`)
+      // A code opens one drop, so land the visitor on that drop alone instead
+      // of leaving them to pick it out of everything else on the wall.
+      navigate(`/shop?drop=${encodeURIComponent(data.drop_name)}`)
     } catch {
       setCodeState('error')
       setCodeNote('Could not reach the server.')

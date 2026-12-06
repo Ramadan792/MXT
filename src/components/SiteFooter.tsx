@@ -54,8 +54,16 @@ export default function SiteFooter() {
   return (
     <footer className="border-t border-mxt-white/10">
       <div className="mx-auto max-w-6xl px-4 pb-6 pt-10 sm:pt-14">
-        <div className="flex justify-end">
-          <form onSubmit={handleSubmit} className="w-full sm:max-w-xl">
+        <div className="flex flex-wrap items-start justify-between gap-10">
+          <div className="w-full max-w-md">
+            <p className="text-[10px] uppercase tracking-[0.3em] text-mxt-white/45">
+              Join the drop list
+            </p>
+            <p className="mt-2 text-xs leading-relaxed text-mxt-white/50">
+              First look at every drop, before it goes public.
+            </p>
+
+            <form onSubmit={handleSubmit} className="mt-4 w-full">
             <div className="flex items-center gap-4 rounded-full border border-mxt-white/25 px-6 py-3.5 transition-colors focus-within:border-mxt-white/60">
               <label htmlFor="drop-list-email" className="sr-only">
                 Email address
@@ -101,11 +109,9 @@ export default function SiteFooter() {
             >
               {message}
             </p>
-          </form>
-        </div>
+            </form>
 
-        <div className="mt-10 flex flex-wrap items-end justify-between gap-6">
-          <div className="relative">
+            <div className="relative mt-10">
             <Link
               to="/track"
               className="mb-3 block text-xs text-mxt-white/70 transition-colors hover:text-mxt-white"
@@ -149,12 +155,13 @@ export default function SiteFooter() {
               </div>
             </div>
 
-            <p className="mt-3 text-[10px] uppercase tracking-[0.2em] text-mxt-white/25">
-              © {new Date().getFullYear()} MXT
-            </p>
+              <p className="mt-3 text-[10px] uppercase tracking-[0.2em] text-mxt-white/25">
+                © {new Date().getFullYear()} MXT
+              </p>
+            </div>
           </div>
 
-          <div className="flex items-center gap-5 text-mxt-white/60">
+          <div className="flex items-center gap-5 pb-1 text-mxt-white/60">
             <a
               href="https://www.instagram.com"
               target="_blank"
