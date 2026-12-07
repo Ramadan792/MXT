@@ -6,11 +6,20 @@ import { useAuth } from './authContext'
 import SignInPrompt from '../components/SignInPrompt'
 import type { Product } from '../types/database'
 
-const STORAGE_KEY = 'mxt.cart.v1'
+/** One key per account, so a bag never crosses between customers. */
+const STORAGE_PREFIX = 'mxt.cart.v1'
+/** The first version kept every bag in this one key, which leaked between accounts. */
+const LEGACY_KEY = STORAGE_PREFIX
 
-function readStoredCart(): CartItem[] {
+function storageKey(userId: string): string {
+  return `${STORAGE_PREFIX}:${userId}`
+}
+
+function readStoredCart(userId: string | null): CartItem[] {
+  if (!userId) return []
+
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
+    const raw = window.localStorage.getItem(storageKey(userId))
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -37,21 +46,50 @@ function readStoredCart(): CartItem[] {
  * A bag belongs to an account. A guest who taps "add" does not get the item:
  * they get the sign-up prompt, and the cap they clicked is remembered here and
  * dropped in as soon as a session appears.
+ *
+ * It is also stored per account, never once for the whole browser: signing out
+ * empties the bag, and the next customer to sign in on the same phone starts
+ * with their own.
  */
 export function CartProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth()
-  const [items, setItems] = useState<CartItem[]>(readStoredCart)
+  const { user, loading } = useAuth()
+  const userId = user?.id ?? null
+  /** Whose bag the items in memory belong to; null until auth has settled. */
+  const [ownerId, setOwnerId] = useState<string | null>(null)
+  const [items, setItems] = useState<CartItem[]>([])
   const [open, setOpen] = useState(false)
   const [signInPrompt, setSignInPrompt] = useState(false)
   const [pending, setPending] = useState<{ product: Product; qty: number } | null>(null)
 
+  // Adopt the bag that belongs to whoever is signed in. Runs once auth settles
+  // and again on every account change, so a sign-out empties the bag and a new
+  // account never inherits what the last one left behind.
   useEffect(() => {
+    if (loading) return
+
+    setOwnerId(userId)
+    setItems(readStoredCart(userId))
+    setSignInPrompt(false)
+    setOpen(false)
+
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
+      window.localStorage.removeItem(LEGACY_KEY)
+    } catch {
+      // No storage: there is nothing left to clean up.
+    }
+  }, [loading, userId])
+
+  // Write only the signed-in account's bag, and only once it has been loaded,
+  // so the empty first render cannot wipe a stored bag.
+  useEffect(() => {
+    if (loading || !ownerId || ownerId !== userId) return
+
+    try {
+      window.localStorage.setItem(storageKey(ownerId), JSON.stringify(items))
     } catch {
       // Private mode or a full quota: the bag just will not survive a reload.
     }
-  }, [items])
+  }, [items, loading, ownerId, userId])
 
   const insert = useCallback((product: Product, qty = 1) => {
     const max = Math.min(Math.max(1, product.stock), 10)
