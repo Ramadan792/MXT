@@ -22,9 +22,10 @@ export default function ProductGrid({
   if (products.length === 0) {
     return (
       <div className="border border-dashed border-mxt-white/15 p-10 text-center">
-        <p className="font-display text-xl uppercase tracking-wide">Nothing in the store yet</p>
+        <p className="font-display text-xl uppercase tracking-wide">Between drops right now</p>
         <p className="mt-2 text-sm text-mxt-white/50">
-          Add products in Supabase and refresh.
+          Nothing is on sale this minute. Join the drop list below and you will hear first
+          when the next run lands.
         </p>
       </div>
     )

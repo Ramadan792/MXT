@@ -13,7 +13,6 @@ import { usePageMeta } from '../lib/seo'
 import { trackEvent } from '../lib/track'
 
 type DeliveryMethod = 'delivery' | 'pickup'
-type PaymentMethod = 'card' | 'transfer'
 
 const fieldClass =
   'w-full rounded-md border border-mxt-white/15 bg-transparent px-4 py-3.5 text-sm text-mxt-white placeholder:text-mxt-white/40 transition-colors focus:border-mxt-white/50 focus:outline-none'
@@ -44,7 +43,6 @@ export default function CheckoutPage() {
     phone: '',
     email: '',
     method: 'delivery' as DeliveryMethod,
-    payment: 'transfer' as PaymentMethod,
     state: 'Lagos',
     address: '',
   })
@@ -152,7 +150,7 @@ export default function CheckoutPage() {
           name: form.name.trim(),
           phone: form.phone.trim(),
           email: form.email.trim(),
-          payment_method: form.payment,
+          payment_method: 'transfer',
           delivery_method: form.method,
           delivery_state: form.method === 'delivery' ? form.state : null,
           delivery_address: form.method === 'delivery' ? form.address.trim() : null,
@@ -224,7 +222,7 @@ export default function CheckoutPage() {
         Checkout
       </h1>
       <p className="mt-3 text-xs uppercase tracking-[0.25em] text-mxt-white/40">
-        Card or bank transfer · Pay within {fees.minutes} minutes
+        Bank transfer · Pay within {fees.minutes} minutes
       </p>
 
       <form
@@ -367,28 +365,9 @@ export default function CheckoutPage() {
           <section className="space-y-4">
             <h2 className="font-display text-sm uppercase tracking-[0.2em]">Payment</h2>
 
-            <div className="grid grid-cols-2 gap-3">
-              {(['transfer', 'card'] as const).map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  aria-pressed={form.payment === option}
-                  onClick={() => setForm({ ...form, payment: option })}
-                  className={`border px-4 py-3 text-[10px] uppercase tracking-[0.25em] transition-colors ${
-                    form.payment === option
-                      ? 'border-mxt-white bg-mxt-white text-mxt-black'
-                      : 'border-mxt-white/20 text-mxt-white/60 hover:border-mxt-white/50'
-                  }`}
-                >
-                  {option === 'transfer' ? 'Bank transfer' : 'Card'}
-                </button>
-              ))}
-            </div>
-
-            <p className="text-xs leading-relaxed text-mxt-white/50">
-              {form.payment === 'transfer'
-                ? 'You get an account number for this order on the next screen. It confirms itself as soon as the money lands — no receipt to send.'
-                : 'You pay on Paystack\u2019s secure checkout and come straight back here. We never see or store your card.'}
+            <p className="border border-mxt-white/10 bg-mxt-white/[0.03] px-4 py-3.5 text-xs leading-relaxed text-mxt-white/55">
+              Pay by bank transfer. You get an account number for this order on the next
+              screen, and it confirms itself as soon as the money lands — no receipt to send.
             </p>
           </section>
         </div>

@@ -29,7 +29,8 @@ export default function ShowroomWall({
       <div className="border border-dashed border-mxt-white/15 p-10 text-center">
         <p className="font-display text-xl uppercase tracking-wide">The wall is empty</p>
         <p className="mt-2 text-sm text-mxt-white/50">
-          Add products in Supabase and refresh.
+          Every cap in this drop has sold. Join the drop list below and you will hear about
+          the next run first.
         </p>
       </div>
     )

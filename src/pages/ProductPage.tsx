@@ -221,7 +221,7 @@ export default function ProductPage() {
                 {soldOut ? 'Sold the fuck out' : 'Add to cart'}
               </button>
               <p className="mt-3 text-[10px] uppercase tracking-[0.25em] text-mxt-white/30">
-                Card or bank transfer · Delivery or pickup
+                Bank transfer · Delivery or pickup
               </p>
 
               {soldOut && <NotifyMe slug={product.slug} name={product.name} />}
