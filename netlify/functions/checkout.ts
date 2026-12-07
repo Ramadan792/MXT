@@ -27,6 +27,8 @@
  *   PAYSTACK_SECRET_KEY          (optional; without it only manual transfer works)
  */
 import { createClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { ownerEmail, sendMail, wrapHtml } from '../lib/brevo'
 import { createCardCheckout, createTransferAccount, type TransferAccount } from '../lib/paystack'
 
 // Netlify runs functions on Node, but this project does not pull in
@@ -247,6 +249,33 @@ export default async function handler(request: Request): Promise<Response> {
     priced.push({ product, qty: line.qty })
   }
 
+  // ---- caps held by unpaid orders -----------------------------------------
+  // A transfer order holds its caps for the payment window, so two people
+  // cannot transfer for the last one and leave one of them waiting on a refund.
+  // The hold lives on the order (`reservation_expires_at`), never inside
+  // `products.stock`: an abandoned order releases its caps by itself, and the
+  // shelf only goes down when money actually lands (lib/confirm.ts).
+  const reserved = await reservedQuantities(admin, priced.map((line) => line.product.id))
+
+  for (const line of priced) {
+    const held = reserved.get(line.product.id) ?? 0
+    if (held === 0) continue
+
+    const available = Number(line.product.stock) - held
+
+    if (available < line.qty) {
+      return json(
+        {
+          error:
+            available <= 0
+              ? `${line.product.name} is being held for an order that is still paying. Try again in a little while.`
+              : `Only ${available} of ${line.product.name} left — another order is holding the rest. Lower the quantity and try again.`,
+        },
+        409,
+      )
+    }
+  }
+
   // ---- early access ------------------------------------------------------
   // A drop with a future `opens_at` is not on sale yet. A code from
   // `drop_codes` opens it, and it is checked here as well as in the shop so a
@@ -401,6 +430,26 @@ export default async function handler(request: Request): Promise<Response> {
     return json({ error: 'Could not place the order. Try again.' }, 500)
   }
 
+  // ---- tell the owner -----------------------------------------------------
+  // On a transfer-only store an order is invisible until someone opens the
+  // desk, and its hold is already running down. This is the ping. It never
+  // decides whether the order stands: a failed mail must not cost a sale.
+  await alertOwner({
+    orderNumber,
+    customerName: name,
+    customerPhone: phone,
+    customerEmail: email,
+    method,
+    state: method === 'delivery' ? state : null,
+    caps: priced.map((line) => ({
+      name: line.product.name,
+      qty: line.qty,
+      lineTotal: Math.round(Number(line.product.price_ngn)) * line.qty,
+    })),
+    total,
+    payment,
+  })
+
   // ---- start the payment -------------------------------------------------
   let authorizationUrl: string | null = null
   let account: TransferAccount | null = null
@@ -532,6 +581,125 @@ function originOf(request: Request): string {
   }
 
   return (process.env.URL ?? 'https://mxt.store').replace(/\/+$/, '')
+}
+
+/**
+ * Quantity of each cap already promised to an order that is still inside its
+ * transfer window. Read-only: nothing here writes to `products.stock`.
+ *
+ * A database without the reservation columns returns an empty map, which is
+ * exactly the old behaviour.
+ */
+async function reservedQuantities(
+  admin: SupabaseClient,
+  productIds: string[],
+): Promise<Map<string, number>> {
+  const held = new Map<string, number>()
+  if (productIds.length === 0) return held
+
+  const { data: waiting, error } = await admin
+    .from('orders')
+    .select('id')
+    .eq('status', 'awaiting_payment')
+    .gt('reservation_expires_at', new Date().toISOString())
+    .limit(200)
+
+  if (error || !waiting) return held
+
+  const orderIds = (waiting as { id: string }[]).map((row) => row.id)
+  if (orderIds.length === 0) return held
+
+  const { data: items } = await admin
+    .from('order_items')
+    .select('product_id, quantity')
+    .in('order_id', orderIds)
+    .in('product_id', productIds)
+
+  for (const item of (items ?? []) as { product_id: string | null; quantity: number }[]) {
+    if (!item.product_id) continue
+    held.set(item.product_id, (held.get(item.product_id) ?? 0) + Number(item.quantity))
+  }
+
+  return held
+}
+
+function money(amount: number): string {
+  return `\u20a6${Math.round(Number(amount)).toLocaleString('en-NG')}`
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+/** One short mail per new order, so a transfer is never discovered late. */
+async function alertOwner(order: {
+  orderNumber: string
+  customerName: string
+  customerPhone: string
+  customerEmail: string
+  method: 'delivery' | 'pickup'
+  state: string | null
+  caps: { name: string; qty: number; lineTotal: number }[]
+  total: number
+  payment: PaymentChoice
+}): Promise<void> {
+  const caps = order.caps
+    .map((cap) => `${cap.qty} \u00d7 ${cap.name} \u2014 ${money(cap.lineTotal)}`)
+    .join('\n')
+  const where =
+    order.method === 'pickup' ? 'Pickup in Lagos' : `Delivery to ${order.state ?? 'Nigeria'}`
+  const how = order.payment === 'card' ? 'Card (Paystack)' : 'Bank transfer'
+
+  const ok = await sendMail(
+    {
+      to: ownerEmail(),
+      subject: `New order ${order.orderNumber} \u2014 ${money(order.total)} \u2014 ${how}`,
+      text: [
+        `${order.orderNumber} was just placed.`,
+        '',
+        caps,
+        '',
+        `Total: ${money(order.total)}`,
+        `Paying by: ${how}`,
+        where,
+        '',
+        `Name: ${order.customerName}`,
+        `Phone: ${order.customerPhone}`,
+        `Email: ${order.customerEmail}`,
+        '',
+        'Open the desk to see it: /admin',
+        '',
+        'MXT',
+      ].join('\n'),
+      html: wrapHtml(
+        'New order',
+        `<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:rgba(242,242,240,0.75);">
+          ${escapeHtml(order.orderNumber)} was just placed${order.payment === 'card' ? '' : ' and is waiting for its transfer'}.
+        </p>
+        <ul style="margin:0 0 20px;padding-left:18px;font-size:14px;line-height:1.8;color:rgba(242,242,240,0.8);">
+          ${order.caps
+            .map(
+              (cap) =>
+                `<li>${escapeHtml(String(cap.qty))} \u00d7 ${escapeHtml(cap.name)} \u2014 ${escapeHtml(money(cap.lineTotal))}</li>`,
+            )
+            .join('')}
+        </ul>
+        <p style="margin:0 0 20px;font-size:26px;">${escapeHtml(money(order.total))}</p>
+        <p style="margin:0 0 20px;font-size:14px;line-height:1.7;color:rgba(242,242,240,0.75);">
+          ${escapeHtml(how)} \u00b7 ${escapeHtml(where)}<br />
+          ${escapeHtml(order.customerName)} \u00b7 ${escapeHtml(order.customerPhone)}<br />
+          ${escapeHtml(order.customerEmail)}
+        </p>`,
+      ),
+    },
+    { apiKey: process.env.BREVO_API_KEY, from: process.env.ORDERS_FROM_EMAIL },
+  )
+
+  if (!ok) console.error('owner was not told about', order.orderNumber)
 }
 
 function json(body: unknown, status = 200): Response {

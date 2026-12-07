@@ -12,6 +12,8 @@ export type SimpleMail = {
   subject: string
   html: string
   text: string
+  /** Brevo takes base64 here, which is how the nightly backup travels. */
+  attachments?: { name: string; content: string }[]
 }
 
 const DEFAULT_SENDER_EMAIL = 'mxtbrand@gmail.com'
@@ -65,6 +67,9 @@ export async function sendMail(
         subject: mail.subject,
         htmlContent: mail.html,
         textContent: mail.text,
+        ...(mail.attachments && mail.attachments.length > 0
+          ? { attachment: mail.attachments }
+          : {}),
       }),
     })
   } catch (error) {
