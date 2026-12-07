@@ -9,6 +9,9 @@
  * The attachment is the backup. Nothing is deleted, and a table the database
  * does not have yet is reported in the mail instead of failing the run.
  *
+ * Brevo refuses a .json attachment ("Unsupported file format"), so the file is
+ * named .txt while the content stays JSON — it opens in any text editor.
+ *
  * Required Netlify environment variables:
  *   SUPABASE_URL                 (or VITE_SUPABASE_URL)
  *   SUPABASE_SERVICE_ROLE_KEY    (server only — never expose to the browser)
@@ -105,7 +108,7 @@ export default async function handler(): Promise<Response> {
         summary || 'Nothing to copy yet.',
         missing.length > 0 ? `Skipped: ${missing.join(', ')}` : '',
         '',
-        'The JSON file is attached. Keep a few of these.',
+        'The backup is attached as a .txt file (it is JSON inside). Keep a few.',
         '',
         'MXT',
       ]
@@ -114,7 +117,7 @@ export default async function handler(): Promise<Response> {
       html: wrapHtml(
         'Nightly backup',
         `<p style="margin:0 0 16px;font-size:14px;line-height:1.7;color:rgba(242,242,240,0.75);">
-          Taken ${stamp}. The JSON file is attached — keep a few of them somewhere that is not the database.
+          Taken ${stamp}. The backup is attached as a .txt file — it is JSON inside, so any text editor opens it. Keep a few somewhere that is not the database.
         </p>
         <p style="margin:0 0 8px;font-size:13px;line-height:1.9;color:rgba(242,242,240,0.8);">
           ${summary.replace(/&/g, '&amp;').replace(/</g, '&lt;') || 'Nothing to copy yet.'}
@@ -129,7 +132,7 @@ export default async function handler(): Promise<Response> {
       ),
       attachments: [
         {
-          name: `mxt-backup-${stamp}.json`,
+          name: `mxt-backup-${stamp}.txt`,
           content: toBase64(text),
         },
       ],
