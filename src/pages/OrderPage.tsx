@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { formatNaira } from '../lib/format'
-import { readOrder } from '../lib/checkout'
+import { readOrder, saveOrder } from '../lib/checkout'
 import type { PlacedOrder } from '../lib/checkout'
 import { fetchMyOrder } from '../lib/ordersApi'
 import { usePageMeta } from '../lib/seo'
@@ -42,6 +42,10 @@ export default function OrderPage() {
   const paid = PAID_STATUSES.has(status)
   const placedNumber = order?.order_number
   const [shareNote, setShareNote] = useState('')
+  const [pickupAddress, setPickupAddress] = useState<string | null>(stored?.pickup_address ?? null)
+  const [phoneInput, setPhoneInput] = useState('')
+  const [lookupState, setLookupState] = useState<'idle' | 'looking' | 'error'>('idle')
+  const [lookupNote, setLookupNote] = useState('')
 
   usePageMeta({
     title: orderNumber ? `Order ${orderNumber} — MXT` : 'Order — MXT',
@@ -65,6 +69,7 @@ export default function OrderPage() {
       if (found) {
         setOrder(found)
         setStatus(found.status ?? 'awaiting_payment')
+        setPickupAddress(found.pickup_address ?? null)
       }
       setLookingUp(false)
     })
@@ -115,6 +120,71 @@ export default function OrderPage() {
     }
   }, [orderNumber, paid, checkPayment])
 
+  // A paid pickup order carries its address, but the address is only handed out
+  // after the money lands — so it is fetched when the status flips, not before.
+  useEffect(() => {
+    if (!paid || !orderNumber || !order?.customer_phone) return
+    if (order.delivery_method !== 'pickup' || pickupAddress) return
+
+    let cancelled = false
+
+    void fetch('/api/order-lookup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ order_number: orderNumber, phone: order.customer_phone }),
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { order?: PlacedOrder } | null) => {
+        const found = data?.order?.pickup_address
+        if (!cancelled && found) setPickupAddress(found)
+      })
+      .catch(() => {
+        // The confirmation email still carries it; the page says so below.
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [paid, order, orderNumber, pickupAddress])
+
+  /**
+   * The other way into a guest order: the phone number on it. Same bar as
+   * /api/track, so an order number on its own still opens nothing.
+   */
+  async function findOrder(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!orderNumber || lookupState === 'looking') return
+
+    setLookupState('looking')
+    setLookupNote('')
+
+    try {
+      const response = await fetch('/api/order-lookup', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ order_number: orderNumber, phone: phoneInput }),
+      })
+      const data = (await response.json().catch(() => null)) as
+        | { order?: PlacedOrder; error?: string }
+        | null
+
+      if (!response.ok || !data?.order) {
+        setLookupState('error')
+        setLookupNote(data?.error ?? 'Could not find that order.')
+        return
+      }
+
+      saveOrder(data.order)
+      setOrder(data.order)
+      setStatus(data.order.status ?? 'awaiting_payment')
+      setPickupAddress(data.order.pickup_address ?? null)
+      setLookupState('idle')
+    } catch {
+      setLookupState('error')
+      setLookupNote('Could not reach the server. Check your connection.')
+    }
+  }
+
   if (!order) {
     if (lookingUp) {
       return (
@@ -127,15 +197,45 @@ export default function OrderPage() {
     }
 
     return (
-      <main className="mx-auto max-w-xl px-4 py-20 text-center sm:py-28">
+      <main className="mx-auto max-w-xl px-4 py-20 sm:py-28">
         <h1 className="font-display text-3xl uppercase leading-none tracking-wide sm:text-4xl">
-          Order not found
+          Open this order
         </h1>
         <p className="mt-4 text-sm leading-relaxed text-mxt-white/55">
-          Sign in with the account that placed it to see this order again, or send us the order
-          number on WhatsApp and we will find it.
+          The phone number you ordered with is the key. Signed in with the account that placed
+          it? Then you do not need to type anything — this page reads it for you.
         </p>
-        <div className="mt-8 flex flex-wrap justify-center gap-3">
+
+        <form onSubmit={findOrder} className="mt-8 space-y-3">
+          <input
+            value={phoneInput}
+            onChange={(event) => setPhoneInput(event.target.value)}
+            placeholder="Phone on the order"
+            inputMode="tel"
+            autoComplete="tel"
+            className="w-full border border-mxt-white/20 bg-transparent px-4 py-3 text-sm"
+            required
+          />
+          <button
+            type="submit"
+            disabled={lookupState === 'looking'}
+            className="w-full bg-mxt-white px-6 py-4 font-display text-sm uppercase tracking-[0.12em] text-mxt-black transition-opacity hover:opacity-85 disabled:opacity-50"
+          >
+            {lookupState === 'looking' ? 'Looking\u2026' : 'Open my order'}
+          </button>
+        </form>
+
+        {lookupNote && (
+          <p role="status" className="mt-4 text-xs text-mxt-red">
+            {lookupNote}
+          </p>
+        )}
+
+        <p className="mt-6 text-[10px] uppercase tracking-[0.25em] text-mxt-white/30">
+          Order number {orderNumber}
+        </p>
+
+        <div className="mt-8 flex flex-wrap gap-3">
           <Link
             to="/contact"
             className="rounded-full bg-mxt-white px-7 py-3 text-sm font-medium text-mxt-black transition-opacity hover:opacity-85"
@@ -390,11 +490,18 @@ export default function OrderPage() {
           {order.customer_name} · {order.customer_phone}
         </p>
         {order.delivery_method === 'pickup' ? (
-          <p className="mt-1">
-            {paid
-              ? 'The pickup address is in your confirmation email.'
-              : 'The pickup address comes with your confirmation email once payment lands.'}
-          </p>
+          paid && pickupAddress ? (
+            <p className="mt-1">
+              Collect at <span className="text-mxt-white">{pickupAddress}</span>. Bring this order
+              number and the phone you ordered with.
+            </p>
+          ) : (
+            <p className="mt-1">
+              {paid
+                ? 'The pickup address is in your confirmation email.'
+                : 'The pickup address comes with your confirmation email once payment lands.'}
+            </p>
+          )
         ) : (
           <p className="mt-1">
             {order.delivery_address}

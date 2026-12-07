@@ -56,6 +56,11 @@ export type PlacedOrder = {
     account_name: string
   }
   whatsapp: string | null
+  /**
+   * Where to collect. Only ever sent once the order is paid, so it is absent on
+   * an order that is still waiting for its transfer.
+   */
+  pickup_address?: string | null
 }
 
 const orderKey = (orderNumber: string) => `mxt.order.${orderNumber}`

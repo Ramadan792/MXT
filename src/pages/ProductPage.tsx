@@ -17,6 +17,7 @@ export default function ProductPage() {
   const [activeImage, setActiveImage] = useState(0)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [shareNote, setShareNote] = useState('')
 
   useEffect(() => {
     const client = supabase
@@ -83,6 +84,18 @@ export default function ProductPage() {
   }, [product])
 
   const soldOut = Boolean(product) && product!.stock <= 0
+
+  /** The address this page was actually reached on, without its query string. */
+  function shareUrl(): string {
+    return window.location.href.split(/[?#]/)[0]
+  }
+
+  function copyLink(): void {
+    void navigator.clipboard
+      ?.writeText(shareUrl())
+      .then(() => setShareNote('Link copied.'))
+      .catch(() => setShareNote('Could not copy the link.'))
+  }
 
   const jsonLd = useMemo(() => {
     if (!product) return null
@@ -223,6 +236,34 @@ export default function ProductPage() {
               <p className="mt-3 text-[10px] uppercase tracking-[0.25em] text-mxt-white/30">
                 Bank transfer · Delivery or pickup
               </p>
+
+              <div className="mt-6 flex flex-wrap gap-2">
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(
+                    `${product.name} — MXT. ${shareUrl()}`,
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="border border-mxt-white/25 px-4 py-2.5 text-[10px] uppercase tracking-[0.18em] transition-colors hover:border-mxt-white/60"
+                >
+                  Share on WhatsApp
+                </a>
+                <button
+                  type="button"
+                  onClick={copyLink}
+                  className="border border-mxt-white/25 px-4 py-2.5 text-[10px] uppercase tracking-[0.18em] transition-colors hover:border-mxt-white/60"
+                >
+                  Copy link
+                </button>
+              </div>
+              {shareNote && (
+                <p
+                  role="status"
+                  className="mt-2 text-[10px] uppercase tracking-[0.15em] text-mxt-white/45"
+                >
+                  {shareNote}
+                </p>
+              )}
 
               {soldOut && <NotifyMe slug={product.slug} name={product.name} />}
             </div>

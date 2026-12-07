@@ -333,6 +333,15 @@ async function main() {
         isPartOf: { '@id': `${ORIGIN}/#website` },
       },
     },
+    {
+      // Emitted as dist/404.html, which netlify.toml serves with a real 404
+      // status for any address that is not a page.
+      path: '/404',
+      title: 'Nothing on this wall \u2014 MXT',
+      description: 'That address is not a page on the MXT store.',
+      noindex: true,
+      jsonLd: null,
+    },
     ...POLICIES.map((policy) => ({
       path: `/policies/${policy.slug}`,
       title: `${policy.title} — MXT`,

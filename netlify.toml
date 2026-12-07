@@ -25,7 +25,7 @@
 
 # /api/anything → Netlify Function "anything".
 # These redirects are read top to bottom, so the API rule must come before
-# the single-page-app fallback below or /api/* would be served index.html.
+# anything that could swallow it.
 [[redirects]]
   from = "/api/*"
   to = "/.netlify/functions/:splat"
@@ -37,13 +37,77 @@
   to = "/.netlify/functions/sitemap"
   status = 200
 
-# React Router style fallback: any unknown path returns index.html.
+# Routes that exist only inside the React bundle. Everything else the store
+# serves is a prerendered file in dist/ (scripts/prerender.mjs), so these are
+# the only paths that still need the app shell. Naming them explicitly is what
+# lets every other miss be a real 404 instead of a 200 that renders home.
 [[redirects]]
-  from = "/*"
+  from = "/checkout"
   to = "/index.html"
   status = 200
 
-# Security headers for every response.
+[[redirects]]
+  from = "/account"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/admin"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/admin/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/order/*"
+  to = "/index.html"
+  status = 200
+
+# Product pages are prerendered; this only catches slugs that no longer exist,
+# where the app renders its "not on the wall" state with noindex.
+[[redirects]]
+  from = "/product/*"
+  to = "/index.html"
+  status = 200
+
+# Anything else is not a page. dist/404.html comes from scripts/prerender.mjs and
+# is answered with a real 404, so crawlers and link previews stop being handed
+# the home page for a typo.
+[[redirects]]
+  from = "/*"
+  to = "/404.html"
+  status = 404
+
+# Netlify applies the first matching header rule, so the admin rules come first
+# and repeat the site-wide headers. The admin desk runs background removal on
+# onnxruntime's WASM, which needs eval; nothing a customer loads does.
+[[headers]]
+  for = "/admin"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
+    Cross-Origin-Opener-Policy = "same-origin"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; form-action 'self' https://checkout.paystack.com; frame-ancestors 'none'; base-uri 'self'"
+
+[[headers]]
+  for = "/admin/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
+    Cross-Origin-Opener-Policy = "same-origin"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; form-action 'self' https://checkout.paystack.com; frame-ancestors 'none'; base-uri 'self'"
+
+# Security headers for every response. No third-party scripts anywhere, and no
+# eval: `blob:` stays because the admin bundle is lazily imported into a worker.
 [[headers]]
   for = "/*"
   [headers.values]
@@ -53,10 +117,7 @@
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
     Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
     Cross-Origin-Opener-Policy = "same-origin"
-    # Third-party scripts stay out. `wasm-unsafe-eval` and `unsafe-eval` are
-    # what the admin-only background removal (onnxruntime WASM) needs to run in
-    # the product desk; blob: covers the image it produces before upload.
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; form-action 'self' https://checkout.paystack.com; frame-ancestors 'none'; base-uri 'self'"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; form-action 'self' https://checkout.paystack.com; frame-ancestors 'none'; base-uri 'self'"
 
 # Cache the built assets hard; index.html stays fresh.
 [[headers]]

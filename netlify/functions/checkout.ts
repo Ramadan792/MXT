@@ -504,6 +504,32 @@ export default async function handler(request: Request): Promise<Response> {
     })
     .eq('id', orderId)
 
+  // ---- tell the customer how to pay --------------------------------------
+  // The bank details only ever lived in the tab that placed the order. Close
+  // it and a transfer customer had nothing to send money against. This is the
+  // same details in an email, with the link back to the order page.
+  if (payment !== 'card') {
+    await tellCustomer({
+      orderNumber,
+      customerEmail: email,
+      method,
+      caps: priced.map((line) => ({
+        name: line.product.name,
+        qty: line.qty,
+        lineTotal: Math.round(Number(line.product.price_ngn)) * line.qty,
+      })),
+      total,
+      holdsUntil: expiresAt,
+      bank: {
+        bank_name: account?.bank_name ?? settings.bank_name ?? '',
+        account_number: account?.account_number ?? settings.bank_account_number ?? '',
+        account_name: account?.account_name ?? settings.bank_account_name ?? '',
+      },
+      orderUrl: `${originOf(request)}/order/${orderNumber}`,
+      whatsapp: settings.whatsapp ?? null,
+    })
+  }
+
   return json(
     {
       ok: true,
@@ -700,6 +726,112 @@ async function alertOwner(order: {
   )
 
   if (!ok) console.error('owner was not told about', order.orderNumber)
+}
+
+/**
+ * The buyer's own copy of "here is how to pay".
+ *
+ * Sent for bank transfer, which is every order this shop takes right now. A
+ * card order is skipped: Paystack's page is the payment screen and it mails its
+ * own receipt. A failed mail never costs the order — it is only a reminder.
+ */
+async function tellCustomer(order: {
+  orderNumber: string
+  customerEmail: string
+  method: 'delivery' | 'pickup'
+  caps: { name: string; qty: number; lineTotal: number }[]
+  total: number
+  holdsUntil: string
+  bank: { bank_name: string; account_number: string; account_name: string }
+  orderUrl: string
+  whatsapp: string | null
+}): Promise<void> {
+  if (!order.customerEmail) return
+
+  const caps = order.caps
+    .map((cap) => `${cap.qty} \u00d7 ${cap.name} \u2014 ${money(cap.lineTotal)}`)
+    .join('\n')
+
+  const until = new Date(order.holdsUntil).toLocaleTimeString('en-NG', {
+    timeZone: 'Africa/Lagos',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+
+  const hasAccount = order.bank.account_number.trim() !== ''
+  const bankName = order.bank.bank_name || 'the shop account'
+  const accountName = order.bank.account_name || 'MXT'
+
+  const dial = (order.whatsapp ?? '').replace(/\D/g, '')
+  const waUrl = dial
+    ? `https://wa.me/${dial.startsWith('0') ? `234${dial.slice(1)}` : dial}`
+    : null
+
+  const bankText = hasAccount
+    ? [`Bank: ${bankName}`, `Account: ${order.bank.account_number}`, `Name: ${accountName}`]
+    : ['The account details are on the order page below.']
+
+  const ok = await sendMail(
+    {
+      to: order.customerEmail,
+      subject: `Pay for ${order.orderNumber} \u2014 ${money(order.total)}`,
+      text: [
+        `${order.orderNumber} is in. Your caps are held until ${until}.`,
+        '',
+        caps,
+        '',
+        `Total: ${money(order.total)}`,
+        '',
+        `Pay by bank transfer, using ${order.orderNumber} as the description:`,
+        ...bankText,
+        '',
+        'Your order page has the same details and confirms itself the moment the money lands:',
+        order.orderUrl,
+        '',
+        order.method === 'pickup'
+          ? 'You chose pickup in Lagos \u2014 the address comes with the confirmation email.'
+          : 'Delivery details come with the confirmation email.',
+        waUrl ? `Anything wrong? WhatsApp ${waUrl}` : '',
+        '',
+        'MXT',
+      ].join('\n'),
+      html: wrapHtml(
+        'Pay for your caps',
+        `<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:rgba(242,242,240,0.75);">
+          ${escapeHtml(order.orderNumber)} is in. Your caps are held until ${escapeHtml(until)}.
+        </p>
+        <ul style="margin:0 0 20px;padding-left:18px;font-size:14px;line-height:1.8;color:rgba(242,242,240,0.8);">
+          ${order.caps
+            .map((cap) => `<li>${escapeHtml(String(cap.qty))} \u00d7 ${escapeHtml(cap.name)}</li>`)
+            .join('')}
+        </ul>
+        <p style="margin:0 0 20px;font-size:26px;">${escapeHtml(money(order.total))}</p>
+        <p style="margin:0 0 8px;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:rgba(242,242,240,0.5);">
+          Transfer to
+        </p>
+        <p style="margin:0 0 20px;font-size:14px;line-height:1.8;color:rgba(242,242,240,0.85);">
+          ${bankText.map((line) => escapeHtml(line)).join('<br />')}<br />
+          Description: ${escapeHtml(order.orderNumber)}
+        </p>
+        <p style="margin:0 0 20px;">
+          <a href="${escapeHtml(order.orderUrl)}" style="display:inline-block;background:#D6141E;color:#F2F2F0;padding:12px 22px;text-decoration:none;font-size:14px;">
+            Open your order
+          </a>
+        </p>
+        <p style="margin:0;font-size:13px;line-height:1.7;color:rgba(242,242,240,0.6);">
+          ${escapeHtml(
+            order.method === 'pickup'
+              ? 'You chose pickup in Lagos \u2014 the address comes with the confirmation email.'
+              : 'Delivery details come with the confirmation email.',
+          )}
+          ${waUrl ? `<br />Anything wrong? <a href="${escapeHtml(waUrl)}" style="color:#F2F2F0;">Message us on WhatsApp</a>.` : ''}
+        </p>`,
+      ),
+    },
+    { apiKey: process.env.BREVO_API_KEY, from: process.env.ORDERS_FROM_EMAIL },
+  )
+
+  if (!ok) console.error('customer was not sent payment details for', order.orderNumber)
 }
 
 function json(body: unknown, status = 200): Response {

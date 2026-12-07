@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route } from 'react-router-dom'
 import CartDrawer from './components/CartDrawer'
 import MusicPlayer from './components/MusicPlayer'
 import SiteHeader from './components/SiteHeader'
@@ -15,6 +15,7 @@ import CheckoutPage from './pages/CheckoutPage'
 import OrderPage from './pages/OrderPage'
 import TrackPage from './pages/TrackPage'
 import AccountPage from './pages/AccountPage'
+import NotFoundPage from './pages/NotFoundPage'
 import AdminPage from './pages/AdminPage'
 import AdminProductsPage from './pages/AdminProductsPage'
 
@@ -39,9 +40,10 @@ export default function App() {
               <Route path="/account" element={<AccountPage />} />
               <Route path="/admin" element={<AdminPage />} />
               <Route path="/admin/products" element={<AdminProductsPage />} />
-              {/* A mistyped path (/catalog/admin, /shopp) would otherwise render an
-                  empty shell between the header and footer. Send it home. */}
-              <Route path="*" element={<Navigate to="/" replace />} />
+              {/* A mistyped path (/catalog/admin, /shopp) gets an honest 404 page
+                  instead of a silent redirect home. netlify.toml answers the same
+                  URLs with a 404 status, so crawlers see the same thing. */}
+              <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </div>
 
