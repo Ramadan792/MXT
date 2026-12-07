@@ -201,8 +201,8 @@ function storeSchema() {
     },
     areaServed: { '@type': 'Country', name: 'Nigeria' },
     currenciesAccepted: 'NGN',
-    paymentAccepted: 'Bank transfer, Card',
-    sameAs: ['https://www.instagram.com', 'https://www.tiktok.com'],
+    paymentAccepted: 'Bank transfer',
+    sameAs: ['https://www.instagram.com/mxtofficialpage'],
   }
 }
 

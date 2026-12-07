@@ -163,7 +163,7 @@ export default function SiteFooter() {
 
           <div className="flex items-center gap-5 pb-1 text-mxt-white/60">
             <a
-              href="https://www.instagram.com"
+              href="https://www.instagram.com/mxtofficialpage"
               target="_blank"
               rel="noreferrer"
               aria-label="Instagram"
@@ -181,29 +181,6 @@ export default function SiteFooter() {
                 />
                 <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.4" />
                 <circle cx="17.2" cy="6.8" r="1" fill="currentColor" />
-              </svg>
-            </a>
-
-            <a
-              href="https://www.tiktok.com"
-              target="_blank"
-              rel="noreferrer"
-              aria-label="TikTok"
-              className="transition-colors hover:text-mxt-white"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M14 4v9.5a3.5 3.5 0 1 1-3.5-3.5"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M14 6.2c.6 1.5 1.9 2.6 3.6 2.8"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                />
               </svg>
             </a>
 
