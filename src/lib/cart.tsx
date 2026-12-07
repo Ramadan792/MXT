@@ -133,6 +133,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
       subtotal,
       open,
       setOpen,
+      openBag() {
+        if (!user) {
+          setSignInPrompt(true)
+          return
+        }
+        setOpen(true)
+      },
       signInPrompt,
       closeSignInPrompt() {
         setSignInPrompt(false)
@@ -170,7 +177,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
   return (
     <CartContext.Provider value={value}>
       {children}
-      <SignInPrompt open={signInPrompt} onClose={value.closeSignInPrompt} />
+      <SignInPrompt
+        open={signInPrompt}
+        // "Bag it" only when a cap is actually waiting to go in.
+        reason={pending ? 'cap' : 'bag'}
+        onClose={value.closeSignInPrompt}
+      />
     </CartContext.Provider>
   )
 }

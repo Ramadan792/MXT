@@ -5,17 +5,21 @@ const fieldClass =
   'w-full rounded-md border border-mxt-white/15 bg-transparent px-4 py-3.5 text-sm text-mxt-white placeholder:text-mxt-white/40 transition-colors focus:border-mxt-white/50 focus:outline-none'
 
 /**
- * The account gate that appears when a guest tries to put a cap in the bag.
+ * The account gate.
  *
  * Caps are held to an account, so this is the smallest possible detour: sign
- * up (or sign in) right here, and the cap the customer clicked is added the
- * moment the session appears — the cart provider is watching for that.
+ * up (or sign in) right here. It opens two ways — a guest who tapped "add"
+ * ("cap", and that cap joins the bag the moment the session appears), or a
+ * guest who tapped the bag icon ("bag", because there is nothing of their own
+ * to show them yet).
  */
 export default function SignInPrompt({
   open,
+  reason = 'cap',
   onClose,
 }: {
   open: boolean
+  reason?: 'cap' | 'bag'
   onClose: () => void
 }) {
   const { signInWithGoogle, signInWithPassword, signUpWithPassword } = useAuth()
@@ -134,11 +138,12 @@ export default function SignInPrompt({
           id="signin-prompt-title"
           className="font-display text-2xl uppercase leading-none tracking-wide"
         >
-          Sign up to bag it
+          {reason === 'bag' ? 'Sign in to see your bag' : 'Sign up to bag it'}
         </h2>
         <p className="mt-3 text-xs leading-relaxed text-mxt-white/55">
-          Caps are held to an account, so your bag and your orders follow you. Make one and the
-          cap goes straight in.
+          {reason === 'bag'
+            ? 'A bag is kept to an account, so sign in to pick up where you left off — or make one and start filling it.'
+            : 'Caps are held to an account, so your bag and your orders follow you. Make one and the cap goes straight in.'}
         </p>
 
         <button

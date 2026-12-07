@@ -16,6 +16,11 @@ export type CartValue = {
   subtotal: number
   open: boolean
   setOpen: (open: boolean) => void
+  /**
+   * The bag button. A signed-in customer gets the bag; a guest gets the
+   * sign-in prompt, because there is no bag to show them yet.
+   */
+  openBag: () => void
   /** True when a guest tried to add a cap and has to make an account first. */
   signInPrompt: boolean
   closeSignInPrompt: () => void

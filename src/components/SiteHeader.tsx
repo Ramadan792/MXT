@@ -19,7 +19,7 @@ const LINKS = [
 export default function SiteHeader() {
   const [menuOpen, setMenuOpen] = useState(false)
   const { pathname } = useLocation()
-  const { count, setOpen: setCartOpen } = useCart()
+  const { count, openBag } = useCart()
 
   // Any navigation closes the drawer.
   useEffect(() => {
@@ -84,7 +84,7 @@ export default function SiteHeader() {
 
             <button
               type="button"
-              onClick={() => setCartOpen(true)}
+              onClick={openBag}
               aria-label={count > 0 ? `Open bag, ${count} items` : 'Open bag'}
               className="relative p-1 text-mxt-white/80 transition-colors hover:text-mxt-white"
             >
