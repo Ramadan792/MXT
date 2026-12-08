@@ -4,9 +4,8 @@ import { useEffect, useRef, useState } from 'react'
  * The shop's music.
  *
  * A small playlist of tracks, played in order and looped, with a mute button
- * that remembers the choice. Browsers do not allow sound until the visitor has
- * touched the page, so playback starts on their first click or key press
- * instead of trying to autoplay on load.
+ * that remembers the choice. Browsers block audible autoplay, so playback
+ * starts muted on load and becomes audible on the visitor's first interaction.
  *
  * Drop songs into `public/music/` and list them in TRACKS (or change the
  * list). If none of the files are there the button never appears — a missing
@@ -41,8 +40,17 @@ export default function MusicPlayer() {
   const [wanted, setWanted] = useState(wantedByDefault)
   const [current, setCurrent] = useState(0)
 
-  // Play (or stop) whenever the choice or track changes, and pick the track up
-  // on the visitor's first interaction if the browser blocked the early attempt.
+  // Keep the stored choice in sync with the wanted flag.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, wanted ? 'on' : 'off')
+    } catch {
+      // Private mode: the choice lasts for this visit only.
+    }
+  }, [wanted])
+
+  // Play (or stop) whenever the choice or track changes. Start muted so the
+  // browser allows autoplay on load; unmute happens on the first interaction.
   useEffect(() => {
     const audio = audioRef.current
     if (!audio || !available) return
@@ -55,60 +63,55 @@ export default function MusicPlayer() {
       return
     }
 
+    let cancelled = false
+    audio.muted = true
+
     const start = async () => {
       audio.volume = VOLUME
+      audio.muted = true
       try {
         await audio.play()
+        if (cancelled) return
         setPlaying(true)
       } catch {
-        // Browsers block audible autoplay until a gesture; fall back to a
-        // muted start so the track is at least rolling, then unmute.
-        audio.muted = true
-        try {
-          await audio.play()
-          audio.muted = false
-          setPlaying(true)
-        } catch {
-          setPlaying(false)
-        }
+        if (cancelled) return
+        setPlaying(false)
       }
     }
 
     start()
 
-    const onGesture = () => start()
-    window.addEventListener('pointerdown', onGesture)
-    window.addEventListener('keydown', onGesture)
-    window.addEventListener('touchstart', onGesture)
+    // Unmute on the first real interaction with the page.
+    const unmute = () => {
+      if (cancelled || !wanted) return
+      audio.muted = false
+      void audio.play().then(() => setPlaying(true)).catch(() => {})
+    }
+    window.addEventListener('pointerdown', unmute, { once: true })
+    window.addEventListener('keydown', unmute, { once: true })
+    window.addEventListener('touchstart', unmute, { once: true })
 
     return () => {
-      window.removeEventListener('pointerdown', onGesture)
-      window.removeEventListener('keydown', onGesture)
-      window.removeEventListener('touchstart', onGesture)
+      cancelled = true
+      window.removeEventListener('pointerdown', unmute)
+      window.removeEventListener('keydown', unmute)
+      window.removeEventListener('touchstart', unmute)
     }
   }, [wanted, available, current])
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, wanted ? 'on' : 'off')
-    } catch {
-      // Private mode: the choice lasts for this visit only.
-    }
-  }, [wanted])
-
   function toggle() {
-    const next = !wanted
-    setWanted(next)
-
     const audio = audioRef.current
     if (!audio) return
 
-    if (next) {
+    if (audio.paused) {
+      setWanted(true)
+      audio.muted = false
       void audio
         .play()
         .then(() => setPlaying(true))
         .catch(() => setPlaying(false))
     } else {
+      setWanted(false)
       audio.pause()
       setPlaying(false)
     }
@@ -147,9 +150,9 @@ export default function MusicPlayer() {
           <button
             type="button"
             onClick={toggle}
-            aria-pressed={wanted}
-            aria-label={wanted ? 'Mute the music' : 'Play the music'}
-            title={wanted ? 'Mute' : 'Sound on'}
+            aria-pressed={playing}
+            aria-label={playing ? 'Mute the music' : 'Play the music'}
+            title={playing ? 'Mute' : 'Sound on'}
             className="flex h-10 w-10 items-center justify-center rounded-full border border-mxt-white/20 bg-mxt-black/80 text-mxt-white/70 backdrop-blur transition-colors hover:border-mxt-white/50 hover:text-mxt-white"
           >
           {playing ? (
