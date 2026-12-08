@@ -53,12 +53,12 @@
 
 [[redirects]]
   from = "/admin"
-  to = "/index.html"
+  to = "/admin.html"
   status = 200
 
 [[redirects]]
   from = "/admin/*"
-  to = "/index.html"
+  to = "/admin.html"
   status = 200
 
 [[redirects]]
@@ -81,9 +81,23 @@
   to = "/404.html"
   status = 404
 
-# Netlify applies the first matching header rule, so the admin rules come first
-# and repeat the site-wide headers. The admin desk runs background removal on
-# onnxruntime's WASM, which needs eval; nothing a customer loads does.
+# Netlify applies the first matching header rule, and it matches against the file
+# that is finally served rather than the address asked for: /admin is rewritten to
+# admin.html, so the rule has to name that file. The /admin entries stay as well in
+# case a future request reaches them without a rewrite. The admin desk runs
+# background removal on onnxruntime's WASM, which needs eval; nothing a customer
+# loads does.
+[[headers]]
+  for = "/admin.html"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
+    Cross-Origin-Opener-Policy = "same-origin"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; form-action 'self' https://checkout.paystack.com; frame-ancestors 'none'; base-uri 'self'"
+
 [[headers]]
   for = "/admin"
   [headers.values]

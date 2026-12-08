@@ -394,6 +394,20 @@ async function main() {
     await emit(template, page)
   }
 
+  // The admin desk is the one screen that is not a page for crawlers, so it gets
+  // a bare shell instead of a prerendered body. It needs its own file because
+  // netlify.toml attaches the eval-enabled CSP to a path, and Netlify matches
+  // header rules against the file it finally serves (/index.html), not the
+  // address that was asked for (/admin) — a rule on /admin alone never applies.
+  await writeFile(
+    join(DIST, 'admin.html'),
+    template
+      .replace(/<title>[\s\S]*?<\/title>/i, '<title>Admin \u2014 MXT</title>')
+      .replace(/<meta\b[^>]*?name="robots"[^>]*>/gi, '')
+      .replace(/<\/head>/i, '    <meta name="robots" content="noindex, nofollow">\n  </head>'),
+    'utf8',
+  )
+
   console.log(
     `[prerender] ${pages.length} pages written (${products.length} products, origin ${ORIGIN})`,
   )
