@@ -232,7 +232,7 @@ async function alertOwner(
   const allowed = await consume(admin, 'owner-alert', `${order.id}:${reason}`, 1, 6 * 60 * 60)
   if (!allowed) return
 
-  const site = (process.env.URL ?? 'https://mxt-store.netlify.app').replace(/\/+$/, '')
+  const site = (process.env.URL ?? 'https://mxt-cap-store.netlify.app').replace(/\/+$/, '')
   const problem =
     reason === 'stock'
       ? `${order.order_number} is paid, but a cap on it had already sold out before the money landed.`

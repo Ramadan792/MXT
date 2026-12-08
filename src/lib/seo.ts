@@ -18,7 +18,7 @@ import { useEffect } from 'react'
  * to the client as VITE_SITE_URL. Moving the site — a new Netlify account, a
  * domain, a different host — is that one variable, not a code change.
  */
-const SITE_ORIGIN = (import.meta.env.VITE_SITE_URL || 'https://mxt-store.netlify.app').replace(
+const SITE_ORIGIN = (import.meta.env.VITE_SITE_URL || 'https://mxt-cap-store.netlify.app').replace(
   /\/+$/,
   '',
 )

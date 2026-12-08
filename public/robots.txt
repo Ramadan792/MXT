@@ -1,4 +1,4 @@
-# MXT — https://mxt-store.netlify.app
+# MXT — https://mxt-cap-store.netlify.app
 #
 # Public shop: crawl and index freely.
 # Private: the admin desk, the API, checkout, order pages and accounts.
@@ -35,4 +35,4 @@ Disallow: /checkout
 Disallow: /order/
 Disallow: /account
 
-Sitemap: https://mxt-store.netlify.app/sitemap.xml
+Sitemap: https://mxt-cap-store.netlify.app/sitemap.xml

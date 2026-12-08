@@ -74,7 +74,7 @@ export default async function handler(): Promise<Response> {
   }
 
   const orders = (data ?? []) as OrderRow[]
-  const site = (process.env.URL ?? 'https://mxt-store.netlify.app').replace(/\/+$/, '')
+  const site = (process.env.URL ?? 'https://mxt-cap-store.netlify.app').replace(/\/+$/, '')
   const mail = { apiKey: process.env.BREVO_API_KEY, from: process.env.ORDERS_FROM_EMAIL }
 
   let sent = 0
