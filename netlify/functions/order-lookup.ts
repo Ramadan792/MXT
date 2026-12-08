@@ -169,7 +169,6 @@ export default async function handler(request: Request): Promise<Response> {
 
   const paid = PAID_STATUSES.has(order.status)
   const channel = order.payment_channel ?? 'manual'
-  const accountNumber = order.payment_account_number?.trim() ?? ''
 
   return json({
     order: {
@@ -195,22 +194,9 @@ export default async function handler(request: Request): Promise<Response> {
         }
       }),
       payment: {
-        method: channel === 'card' ? 'card' : 'transfer',
+        method: 'transfer',
         channel,
         reference: order.payment_reference ?? '',
-        authorization_url: null,
-        account:
-          channel === 'transfer' && accountNumber
-            ? {
-                bank_name: order.payment_bank_name ?? '',
-                account_number: accountNumber,
-                account_name: order.payment_account_name ?? '',
-                expires_at:
-                  order.payment_expires_at ??
-                  order.reservation_expires_at ??
-                  order.created_at,
-              }
-            : null,
       },
       bank: {
         bank_name: settings.get('bank_name') ?? '',

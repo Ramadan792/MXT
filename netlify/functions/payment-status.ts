@@ -5,16 +5,14 @@
  * status only — no names, no addresses, no totals — so the order number is the
  * only thing the request needs to know.
  *
- * It also polls Paystack itself, because a webhook can be missed (wrong URL in
- * the dashboard, a deploy in the middle of the call). If Paystack says the
- * reference was paid, the order is confirmed right here and the email goes out.
+ * A transfer is confirmed by the owner at /admin, which stamps the order paid
+ * and sends the receipt. This endpoint only reports that stamp; it never
+ * decides anything itself.
  *
  * Required Netlify environment variables:
  *   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY
- *   PAYSTACK_SECRET_KEY (optional — without it this only reads the database)
  */
 import { createClient } from '@supabase/supabase-js'
-import { verifyTransaction } from '../lib/paystack'
 import { confirmPaidOrder } from '../lib/confirm'
 
 declare const process: { env: Record<string, string | undefined> }
@@ -52,25 +50,22 @@ export default async function handler(request: Request): Promise<Response> {
   const read = async () => {
     const { data } = await admin
       .from('orders')
-      .select('status, payment_reference, payment_channel, confirmation_email_sent_at')
+      .select('status, payment_channel, confirmation_email_sent_at')
       .eq('order_number', orderNumber)
       .limit(1)
     return (data ?? [])[0] as
       | {
           status: string
-          payment_reference: string | null
           payment_channel: string | null
           confirmation_email_sent_at: string | null
         }
       | undefined
   }
 
-  let order = await read()
+  const order = await read()
   if (!order) {
     return json({ error: 'Unknown order.' }, 404)
   }
-
-  const paystackKey = process.env.PAYSTACK_SECRET_KEY?.trim()
 
   // A paid order with no receipt stamp: send it now. Safe to call repeatedly,
   // because confirmPaidOrder stamps the order after a successful send.
@@ -78,15 +73,6 @@ export default async function handler(request: Request): Promise<Response> {
 
   if (PAID_STATUSES.has(order.status) && !order.confirmation_email_sent_at) {
     await confirmPaidOrder(admin, { orderNumber }, mail)
-  }
-
-  if (order.status === 'awaiting_payment' && order.payment_reference && paystackKey) {
-    const verified = await verifyTransaction(paystackKey, order.payment_reference)
-
-    if (verified.ok && verified.data.status === 'success') {
-      await confirmPaidOrder(admin, { orderNumber }, mail)
-      order = (await read()) ?? order
-    }
   }
 
   return json({

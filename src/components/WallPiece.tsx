@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { formatNaira } from '../lib/format'
+import { formatNaira, hasPriceSlash } from '../lib/format'
 import type { Product } from '../types/database'
 
 /**
@@ -114,6 +114,11 @@ export default function WallPiece({
           </Link>
         </h3>
         <p className="shrink-0 text-sm text-mxt-white/55">
+          {hasPriceSlash(product.compare_at_price_ngn) ? (
+            <span className="mr-2 text-xs text-mxt-white/35 line-through">
+              {formatNaira(product.compare_at_price_ngn!)}
+            </span>
+          ) : null}
           {formatNaira(product.price_ngn)}
         </p>
       </figcaption>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useCart } from '../lib/cartContext'
-import { formatNaira } from '../lib/format'
+import { formatNaira, hasPriceSlash } from '../lib/format'
 import type { Product } from '../types/database'
 
 /**
@@ -86,6 +86,11 @@ export default function QuickView({
             {product.name}
           </h2>
           <p className="mt-3 text-base text-mxt-white/80">
+            {hasPriceSlash(product.compare_at_price_ngn) ? (
+              <span className="mr-2 text-sm text-mxt-white/40 line-through">
+                {formatNaira(product.compare_at_price_ngn!)}
+              </span>
+            ) : null}
             {formatNaira(product.price_ngn)}
           </p>
 

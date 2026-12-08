@@ -26,7 +26,7 @@ export default function App() {
         <div className="flex min-h-screen flex-col">
           <SiteHeader />
 
-          <div className="flex-1">
+          <div className="flex-1 pt-[4.5rem]">
             <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/shop" element={<ShopPage />} />

@@ -23,7 +23,6 @@ export default async function handler(request: Request): Promise<Response> {
     // can actually see. A paid order with no email is almost always one of
     // these being absent from the site's environment variables.
     configured: {
-      paystack: Boolean(process.env.PAYSTACK_SECRET_KEY?.trim()),
       brevo: Boolean(process.env.BREVO_API_KEY?.trim()),
       orders_from: Boolean(process.env.ORDERS_FROM_EMAIL?.trim()),
     },

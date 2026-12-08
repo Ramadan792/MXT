@@ -33,6 +33,7 @@ type ProductInput = {
   slug?: string
   name?: string
   price_ngn?: number
+  compare_at_price_ngn?: number | null
   stock?: number
   drop_name?: string
   drop_type?: 'limited' | 'restockable'
@@ -80,6 +81,12 @@ function validateProduct(input: ProductInput, partial: boolean): string | null {
   if (input.price_ngn !== undefined && !isWholeNumber(input.price_ngn)) {
     return 'Price must be a whole number of naira.'
   }
+  if (input.compare_at_price_ngn != null && !isWholeNumber(input.compare_at_price_ngn)) {
+    return 'Compare-at price must be a whole number of naira.'
+  }
+  if (input.compare_at_price_ngn != null && input.price_ngn !== undefined && input.compare_at_price_ngn <= input.price_ngn) {
+    return 'Compare-at price must be higher than the sale price.'
+  }
   if (input.stock !== undefined && !isWholeNumber(input.stock)) {
     return 'Stock must be a whole number.'
   }
@@ -111,6 +118,7 @@ function toRow(input: ProductInput): Record<string, unknown> {
   if (input.slug !== undefined) row.slug = cleanSlug(input.slug)
   if (input.name !== undefined) row.name = input.name.trim()
   if (input.price_ngn !== undefined) row.price_ngn = input.price_ngn
+  if (input.compare_at_price_ngn !== undefined) row.compare_at_price_ngn = input.compare_at_price_ngn
   if (input.stock !== undefined) row.stock = input.stock
   if (input.drop_type !== undefined) row.drop_type = input.drop_type
   if (input.drop_name !== undefined) row.drop_name = input.drop_name.trim()
@@ -589,6 +597,24 @@ export default async function handler(request: Request): Promise<Response> {
     const input = (body.product ?? {}) as ProductInput
     const error = validateProduct(input, true)
     if (error) return json({ error }, 422)
+
+    // A slash is only valid when the original price beats the sale price.
+    // On a partial update the two values may come from different requests,
+    // so check the final state against what is already stored.
+    if (input.price_ngn !== undefined || input.compare_at_price_ngn !== undefined) {
+      const { data: currentRows } = await admin
+        .from('products')
+        .select('price_ngn, compare_at_price_ngn')
+        .eq('id', id)
+        .limit(1)
+      const current = (currentRows ?? [])[0] as { price_ngn: number; compare_at_price_ngn: number | null } | undefined
+      const finalPrice = input.price_ngn !== undefined ? input.price_ngn : (current?.price_ngn ?? 0)
+      const finalCompare =
+        input.compare_at_price_ngn !== undefined ? input.compare_at_price_ngn : (current?.compare_at_price_ngn ?? null)
+      if (finalCompare != null && finalCompare <= finalPrice) {
+        return json({ error: 'Compare-at price must be higher than the sale price.' }, 422)
+      }
+    }
 
     if (input.drop_name) {
       const dropName = input.drop_name.trim()

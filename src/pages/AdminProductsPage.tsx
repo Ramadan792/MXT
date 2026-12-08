@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { useAuth } from '../lib/authContext'
-import { formatNaira } from '../lib/format'
+import { formatNaira, hasPriceSlash } from '../lib/format'
 import { authHeaders } from '../lib/ordersApi'
 import { usePageMeta } from '../lib/seo'
 import type { Drop, DropType, Product } from '../types/database'
@@ -10,6 +10,7 @@ type ProductDraft = {
   slug: string
   name: string
   price_ngn: string
+  compare_at_price_ngn: string
   stock: string
   drop_name: string
   drop_type: DropType
@@ -22,6 +23,7 @@ const emptyDraft: ProductDraft = {
   slug: '',
   name: '',
   price_ngn: '15000',
+  compare_at_price_ngn: '',
   stock: '0',
   drop_name: '',
   drop_type: 'limited',
@@ -40,6 +42,7 @@ function draftFromProduct(product: Product): ProductDraft {
     slug: product.slug,
     name: product.name,
     price_ngn: String(product.price_ngn),
+    compare_at_price_ngn: product.compare_at_price_ngn != null ? String(product.compare_at_price_ngn) : '',
     stock: String(product.stock),
     drop_name: product.drop_name ?? 'MXT First Edition',
     drop_type: product.drop_type,
@@ -54,6 +57,7 @@ function draftToPayload(draft: ProductDraft) {
     slug: draft.slug,
     name: draft.name,
     price_ngn: Number(draft.price_ngn),
+    compare_at_price_ngn: draft.compare_at_price_ngn.trim() === '' ? null : Number(draft.compare_at_price_ngn),
     stock: Number(draft.stock),
     drop_name: draft.drop_name,
     drop_type: draft.drop_type,
@@ -948,6 +952,22 @@ export default function AdminProductsPage() {
           </div>
 
           <label className="block">
+            <span className="text-[10px] uppercase tracking-[0.2em] text-mxt-white/45">
+              Compare-at price (₦, blank = no slash)
+            </span>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={draft.compare_at_price_ngn}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, compare_at_price_ngn: event.target.value }))
+              }
+              className="mt-1 w-full border border-mxt-white/20 bg-transparent px-3 py-2 text-sm"
+            />
+          </label>
+
+          <label className="block">
             <span className="text-[10px] uppercase tracking-[0.2em] text-mxt-white/45">Drop</span>
             <select
               value={draft.drop_name}
@@ -1077,6 +1097,11 @@ export default function AdminProductsPage() {
                     </p>
                   </div>
                   <div className="text-right">
+                    {hasPriceSlash(product.compare_at_price_ngn) ? (
+                      <p className="text-[10px] uppercase tracking-[0.18em] text-mxt-white/40 line-through">
+                        {formatNaira(product.compare_at_price_ngn!)}
+                      </p>
+                    ) : null}
                     <p className="font-display text-base tracking-wide">{formatNaira(product.price_ngn)}</p>
                     <p className="text-[10px] uppercase tracking-[0.2em] text-mxt-white/40">
                       {product.stock} in stock · {product.is_active ? 'on the wall' : 'off the wall'}

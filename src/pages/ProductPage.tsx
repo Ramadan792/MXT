@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useCart } from '../lib/cartContext'
 import type { Product } from '../types/database'
-import { formatNaira } from '../lib/format'
+import { formatNaira, hasPriceSlash } from '../lib/format'
 import { isDropVisible } from '../lib/earlyAccess'
 import { trackEvent } from '../lib/track'
 import { SITE_ORIGIN, usePageMeta } from '../lib/seo'
@@ -206,6 +206,11 @@ export default function ProductPage() {
               {product.name}
             </h1>
             <p className="mt-5 font-display text-3xl tracking-wide">
+              {hasPriceSlash(product.compare_at_price_ngn) ? (
+                <span className="mr-3 text-xl text-mxt-white/40 line-through">
+                  {formatNaira(product.compare_at_price_ngn!)}
+                </span>
+              ) : null}
               {formatNaira(product.price_ngn)}
             </p>
 

@@ -149,8 +149,7 @@ export default function CheckoutPage() {
           items: items.map((item) => ({ slug: item.slug, qty: item.qty })),
           name: form.name.trim(),
           phone: form.phone.trim(),
-          email: form.email.trim(),
-          payment_method: 'transfer',
+          email:           form.email.trim(),
           delivery_method: form.method,
           delivery_state: form.method === 'delivery' ? form.state : null,
           delivery_address: form.method === 'delivery' ? form.address.trim() : null,
@@ -182,14 +181,6 @@ export default function CheckoutPage() {
       saveOrder(data.order)
       clear()
       setOpen(false)
-
-      // Card payments finish on Paystack's page, which sends the customer back
-      // to the confirmation screen afterwards.
-      const checkoutUrl = data.order.payment?.authorization_url
-      if (checkoutUrl) {
-        window.location.assign(checkoutUrl)
-        return
-      }
 
       navigate(`/order/${data.order.order_number}`)
     } catch {

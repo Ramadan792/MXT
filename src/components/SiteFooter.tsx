@@ -161,7 +161,7 @@ export default function SiteFooter() {
             </div>
           </div>
 
-          <div className="flex items-center gap-5 pb-1 text-mxt-white/60">
+          <div className="flex w-full items-center justify-end gap-5 pb-1 text-mxt-white/60 sm:w-auto">
             <a
               href="https://www.instagram.com/mxtofficialpage"
               target="_blank"

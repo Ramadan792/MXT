@@ -133,11 +133,9 @@ export default async function handler(request: Request): Promise<Response> {
           }
         }),
         payment: {
-          method: order.payment_reference?.startsWith('MXT-') ? 'card' : 'transfer',
+          method: 'transfer',
           channel: order.payment_channel ?? 'manual',
           reference: order.payment_reference ?? '',
-          authorization_url: null,
-          account: null,
         },
         bank: {
           bank_name: settings.get('bank_name') ?? '',

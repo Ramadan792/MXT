@@ -72,8 +72,6 @@ export default async function handler(): Promise<Response> {
   const config = {
     brevo: Boolean(process.env.BREVO_API_KEY?.trim()),
     orders_from: Boolean(process.env.ORDERS_FROM_EMAIL?.trim()),
-    paystack: Boolean(process.env.PAYSTACK_SECRET_KEY?.trim()),
-    paystack_live: Boolean(process.env.PAYSTACK_SECRET_KEY?.trim().startsWith('sk_live_')),
   }
 
   const ok = await sendMail(

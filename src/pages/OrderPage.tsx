@@ -21,9 +21,9 @@ const PAID_STATUSES = new Set([
  * the money lands — the confirmation and the address it went to.
  *
  * Nothing here decides that an order is paid. It asks /api/payment-status,
- * which in turn asks the database and Paystack. The page polls while it is
- * waiting so a transfer that arrives while the tab is open flips to confirmed
- * on its own, without the customer refreshing.
+ * which reads the order in the database. The page polls while it is waiting,
+ * so an order the owner marks paid at /admin flips to confirmed on its own,
+ * without the customer refreshing.
  *
  * The order itself is read from sessionStorage, so it survives a reload in the
  * tab it was placed in and nowhere else. Without it, a direct visit or an old
@@ -255,13 +255,12 @@ export default function OrderPage() {
 
   const helpUrl = whatsappChatUrl(
     order.whatsapp,
-    `Hi MXT, I need help with order ${order.order_number} (${formatNaira(order.total_ngn)}).`,
+    `Hi MXT, I have sent ${formatNaira(order.total_ngn)} for order ${order.order_number}. Receipt screenshot attached.`,
   )
 
-  const account = order.payment?.account ?? null
-  const cardUrl = order.payment?.authorization_url ?? null
-  const isCard = order.payment?.channel === 'card'
-  const accountName = (account?.account_name ?? order.bank.account_name).trim()
+  const receiptUrl = helpUrl
+
+  const accountName = order.bank.account_name.trim()
   const accountNameMissing = accountName === '' || accountName.toUpperCase() === 'TBD'
   const holdUntil = new Date(order.reservation_expires_at).toLocaleTimeString('en-NG', {
     hour: '2-digit',
@@ -292,55 +291,37 @@ export default function OrderPage() {
               : 'Your delivery details go out with the next dispatch message.'}
           </p>
         </section>
-      ) : isCard && cardUrl ? (
-        <section className="mt-8 border border-mxt-white/15 bg-mxt-white/[0.03] p-6">
-          <h2 className="font-display text-lg uppercase tracking-wide">Card payment not finished</h2>
-          <p className="mt-2 text-xs leading-relaxed text-mxt-white/55">
-            Pay within {holdUntil}. Finish the payment on Paystack and this page updates by
-            itself.
-          </p>
-          <a
-            href={cardUrl}
-            className="mt-5 inline-block w-full bg-mxt-red px-6 py-4 text-center font-display text-sm uppercase tracking-[0.12em] text-mxt-white transition-opacity hover:opacity-90"
-          >
-            Pay {formatNaira(order.total_ngn)} with card
-          </a>
-        </section>
       ) : (
         <section className="mt-8 border border-mxt-white/15 bg-mxt-white/[0.03] p-6">
           <h2 className="font-display text-lg uppercase tracking-wide">
             Transfer {formatNaira(order.total_ngn)}
           </h2>
-          {order.payment?.test_mode && (
-            <p className="mt-2 border border-mxt-red/40 bg-mxt-red/10 px-3 py-2 text-[11px] uppercase tracking-[0.15em] text-mxt-red">
-              Test mode — payments are not live yet. Send the exact amount to the Sterling account
-              below and message us on WhatsApp with your receipt; we will mark it paid and email your
-              details.
-            </p>
-          )}
           <p className="mt-2 text-xs leading-relaxed text-mxt-white/55">
-            {account
-              ? 'Transfer the exact amount to the account below. It is checked automatically — your order confirms itself the moment the money lands, your caps come off the wall then, and the confirmation email follows.'
-              : 'Transfer the exact amount to the Sterling account below. It is not checked automatically in this mode — send us the receipt on WhatsApp and we will mark the order paid, drop your caps and email your details.'}{' '}
-            Pay within {holdUntil}.
+            Transfer the exact amount to the account below, then send us the receipt on
+            WhatsApp. We mark the order paid, take your caps off the wall and email your
+            details. Pay within {holdUntil}.
           </p>
 
           <dl className="mt-5 divide-y divide-mxt-white/10 border-y border-mxt-white/10 text-sm">
             <div className="flex items-baseline justify-between gap-4 py-3">
+              <dt className="text-[10px] uppercase tracking-[0.25em] text-mxt-white/45">Amount to send</dt>
+              <dd className="text-right font-medium tracking-wide">{formatNaira(order.total_ngn)}</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-4 py-3">
               <dt className="text-[10px] uppercase tracking-[0.25em] text-mxt-white/45">Bank</dt>
-              <dd className="text-right">{account?.bank_name || order.bank.bank_name || '—'}</dd>
+              <dd className="text-right">{order.bank.bank_name || '—'}</dd>
             </div>
             <div className="flex items-baseline justify-between gap-4 py-3">
               <dt className="text-[10px] uppercase tracking-[0.25em] text-mxt-white/45">
                 Account number
               </dt>
               <dd className="flex items-center gap-3 text-right font-medium tracking-wide">
-                {account?.account_number || order.bank.account_number || '—'}
-                {account?.account_number && (
+                {order.bank.account_number || '—'}
+                {order.bank.account_number && (
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard?.writeText(account.account_number)
+                      void navigator.clipboard?.writeText(order.bank.account_number)
                       setNote('Account number copied.')
                     }}
                     className="text-[9px] uppercase tracking-[0.2em] text-mxt-white/40 transition-colors hover:text-mxt-white"
@@ -358,6 +339,12 @@ export default function OrderPage() {
             </div>
             <div className="flex items-baseline justify-between gap-4 py-3">
               <dt className="text-[10px] uppercase tracking-[0.25em] text-mxt-white/45">
+                Number to DM
+              </dt>
+              <dd className="text-right">{order.whatsapp || '—'}</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-4 py-3">
+              <dt className="text-[10px] uppercase tracking-[0.25em] text-mxt-white/45">
                 Transfer description
               </dt>
               <dd className="text-right">{order.order_number}</dd>
@@ -366,7 +353,10 @@ export default function OrderPage() {
 
           <button
             type="button"
-            onClick={() => void checkPayment()}
+            onClick={() => {
+              if (receiptUrl) window.open(receiptUrl, '_blank', 'noopener,noreferrer')
+              void checkPayment()
+            }}
             disabled={checking}
             className="mt-5 w-full bg-mxt-white px-6 py-4 font-display text-sm uppercase tracking-[0.12em] text-mxt-black transition-opacity hover:opacity-85 disabled:opacity-50"
           >
@@ -374,9 +364,7 @@ export default function OrderPage() {
           </button>
 
           <p className="mt-3 text-[10px] uppercase leading-relaxed tracking-[0.2em] text-mxt-white/30">
-            {account
-              ? 'This account number belongs to this order only.'
-              : 'Send the receipt on WhatsApp and we will mark it paid.'}
+            Send the receipt on WhatsApp and we will mark it paid.
           </p>
 
           {helpUrl && (

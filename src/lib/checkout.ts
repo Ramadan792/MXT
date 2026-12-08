@@ -14,24 +14,11 @@ export type PlacedOrderItem = {
   image: string | null
 }
 
-export type TransferAccount = {
-  bank_name: string
-  account_number: string
-  account_name: string
-  expires_at: string
-}
-
 export type PlacedOrderPayment = {
-  method: 'card' | 'transfer'
-  /** card → hosted checkout; transfer → temporary Paystack account; manual → fixed bank details */
-  channel: 'card' | 'transfer' | 'manual' | string
+  method: 'transfer'
+  /** `manual` — the owner confirms the transfer at /admin. */
+  channel: 'manual' | string
   reference: string
-  /** Present for card: where to send the browser to pay. */
-  authorization_url: string | null
-  /** Present for transfer: this order's own account number. */
-  account: TransferAccount | null
-  /** True while payments run on a test key: money is not moving automatically. */
-  test_mode?: boolean
 }
 
 export type PlacedOrder = {

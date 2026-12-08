@@ -21,11 +21,12 @@ const TRACK_NAMES = [
 const TRACKS = TRACK_NAMES.map((name) => `/music/${encodeURIComponent(name)}`)
 
 const VOLUME = 0.35
-const STORAGE_KEY = 'mxt.sound'
+const STORAGE_KEY = 'mxt.sound.v3'
 
 function wantedByDefault(): boolean {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) !== 'off'
+    const v = window.localStorage.getItem(STORAGE_KEY)
+    return v !== 'off'
   } catch {
     return true
   }
@@ -54,11 +55,23 @@ export default function MusicPlayer() {
       return
     }
 
-    const start = () => {
-      void audio
-        .play()
-        .then(() => setPlaying(true))
-        .catch(() => setPlaying(false))
+    const start = async () => {
+      audio.volume = VOLUME
+      try {
+        await audio.play()
+        setPlaying(true)
+      } catch {
+        // Browsers block audible autoplay until a gesture; fall back to a
+        // muted start so the track is at least rolling, then unmute.
+        audio.muted = true
+        try {
+          await audio.play()
+          audio.muted = false
+          setPlaying(true)
+        } catch {
+          setPlaying(false)
+        }
+      }
     }
 
     start()

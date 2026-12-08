@@ -18,8 +18,18 @@ const LINKS = [
  */
 export default function SiteHeader() {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [scrolled, setScrolled] = useState(false)
   const { pathname } = useLocation()
   const { count, openBag } = useCart()
+
+  useEffect(() => {
+    function onScroll() {
+      setScrolled(window.scrollY > 8)
+    }
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
 
   // Any navigation closes the drawer.
   useEffect(() => {
@@ -46,7 +56,11 @@ export default function SiteHeader() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 bg-mxt-black/90 backdrop-blur">
+      <header
+        className={`fixed inset-x-0 top-0 z-30 transition-colors duration-200 ${
+          scrolled ? 'bg-mxt-black/50 backdrop-blur' : 'bg-transparent'
+        }`}
+      >
         <div className="mx-auto grid max-w-6xl grid-cols-[1fr_auto_1fr] items-center px-4 py-3 sm:py-4">
           <button
             type="button"

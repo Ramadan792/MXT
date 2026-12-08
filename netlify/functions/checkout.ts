@@ -6,38 +6,28 @@
  * The browser may say *what* it wants to buy and *how* it wants to pay, never
  * what it costs. This function re-reads every product row, prices the bag from
  * the database, reads the delivery fees and the payment window from `settings`,
- * checks the stock is still there, writes the order and its line items, then
- * asks Paystack for the way to pay:
- *
- *   card     → a hosted card checkout URL; the browser is sent there.
- *   transfer → a temporary account number for this exact order and amount.
- *              Paystack's `charge.success` webhook confirms it when the money
- *              lands (see paystack-webhook.ts).
+ * checks the stock is still there, writes the order and its line items, and
+ * hands back the shop's own bank details. There is no payment gateway: every
+ * order is paid by transfer into that account and the owner marks it paid at
+ * /admin, which is also what sends the receipt.
  *
  * Nothing is taken off the shelf here. `products.stock` is only decremented
  * when the payment is confirmed (lib/confirm.ts), so an abandoned, expired or
  * never-paid order does not eat into what is for sale.
  *
- * If Paystack is not configured or refuses, the order falls back to the old
- * fixed bank details + WhatsApp proof, so the shop can still sell.
- *
  * Required Netlify environment variables:
  *   SUPABASE_URL                 (or VITE_SUPABASE_URL)
  *   SUPABASE_SERVICE_ROLE_KEY    (server only — never expose to the browser)
- *   PAYSTACK_SECRET_KEY          (optional; without it only manual transfer works)
  */
 import { createClient } from '@supabase/supabase-js'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ownerEmail, sendMail, wrapHtml } from '../lib/brevo'
-import { createCardCheckout, createTransferAccount, type TransferAccount } from '../lib/paystack'
 
 // Netlify runs functions on Node, but this project does not pull in
 // @types/node just for one file — declare the bit we use.
 declare const process: { env: Record<string, string | undefined> }
 
 type BagLine = { slug: string; qty: number }
-
-type PaymentChoice = 'card' | 'transfer'
 
 type ProductRow = {
   id: string
@@ -101,7 +91,6 @@ export default async function handler(request: Request): Promise<Response> {
   const phone = digits(body.phone)
   const email = text(body.email).toLowerCase().slice(0, 254)
   const method = body.delivery_method === 'pickup' ? 'pickup' : 'delivery'
-  const payment: PaymentChoice = body.payment_method === 'card' ? 'card' : 'transfer'
 
   if (name.length < 2) {
     return json({ error: 'Add the name the order is for.' }, 422)
@@ -111,8 +100,7 @@ export default async function handler(request: Request): Promise<Response> {
     return json({ error: 'Add a phone number we can reach you on.' }, 422)
   }
 
-  // Paystack needs an address for the receipt, and the confirmation email is
-  // where the delivery details go, so it is required now.
+  // The receipt and the delivery details go by email, so it is required.
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return json({ error: 'Add an email address for your confirmation and delivery details.' }, 422)
   }
@@ -131,21 +119,9 @@ export default async function handler(request: Request): Promise<Response> {
   // ---- server credentials ------------------------------------------------
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  const paystackKey = process.env.PAYSTACK_SECRET_KEY?.trim()
-  // Only a live key can move real money. In test mode (or with no key at all)
-  // we never hand out a Paystack temporary account — the customer pays straight
-  // to the shop's own Sterling account below, so the money actually lands there.
-  const livePaystack = !!paystackKey && paystackKey.startsWith('sk_live_')
 
   if (!url || !serviceKey) {
     return json({ error: 'Checkout is not connected yet.' }, 503)
-  }
-
-  if (payment === 'card' && !paystackKey) {
-    return json(
-      { error: 'Card payment is not switched on yet. Pay by transfer instead.' },
-      503,
-    )
   }
 
   const admin = createClient(url, serviceKey, {
@@ -343,7 +319,7 @@ export default async function handler(request: Request): Promise<Response> {
     delivery_fee_ngn: deliveryFee,
     subtotal_ngn: subtotal,
     total_ngn: total,
-    payment_method: payment === 'card' ? 'paystack' : 'bank_transfer',
+    payment_method: 'bank_transfer',
     reservation_expires_at: expiresAt,
   }
 
@@ -354,22 +330,13 @@ export default async function handler(request: Request): Promise<Response> {
     .single()
 
   // 42703 (Postgres) / PGRST204 (PostgREST's schema cache) both mean "that
-  // column does not exist": migration 7 has not been run yet. Transfer orders
-  // still place the old way; card orders cannot be matched to a payment
-  // without a reference, so they are refused with a message that points at
-  // transfer instead of failing at the bank page.
+  // column does not exist": migration 7 has not been run yet. The order still
+  // places, just without the payment reference and channel.
   const missingPaymentColumns =
     firstInsert.error?.code === '42703' || firstInsert.error?.code === 'PGRST204'
 
   let inserted = firstInsert
   if (missingPaymentColumns) {
-    if (payment === 'card') {
-      return json(
-        { error: 'Card payment is not switched on yet. Pay by transfer instead.' },
-        503,
-      )
-    }
-
     inserted = await admin
       .from('orders')
       .insert(orderRow)
@@ -447,88 +414,38 @@ export default async function handler(request: Request): Promise<Response> {
       lineTotal: Math.round(Number(line.product.price_ngn)) * line.qty,
     })),
     total,
-    payment,
   })
 
-  // ---- start the payment -------------------------------------------------
-  let authorizationUrl: string | null = null
-  let account: TransferAccount | null = null
-  let channel: 'card' | 'transfer' | 'manual' = 'manual'
-
-  if (paystackKey && payment === 'card') {
-    const started = await createCardCheckout({
-      secretKey: paystackKey,
-      email,
-      amountNgn: total,
-      reference,
-      callbackUrl: `${originOf(request)}/order/${orderNumber}`,
-    })
-
-    if (!started.ok) {
-      await abandonOrder()
-      return json(
-        { error: 'Card payment could not start. Choose bank transfer instead.' },
-        502,
-      )
-    }
-
-    authorizationUrl = started.data.authorization_url
-    channel = 'card'
-  }
-
-  if (livePaystack && payment === 'transfer') {
-    const started = await createTransferAccount({
-      secretKey: paystackKey,
-      email,
-      amountNgn: total,
-      reference,
-      expiresAt,
-    })
-
-    if (started.ok) {
-      account = started.data
-      channel = 'transfer'
-    }
-    // Otherwise (Pay with Transfer not enabled on the Paystack account, or
-    // Paystack is down) we keep `manual` and show the fixed bank details.
-  }
-
-  await admin
-    .from('orders')
-    .update({
-      payment_channel: channel,
-      payment_bank_name: account?.bank_name ?? null,
-      payment_account_number: account?.account_number ?? null,
-      payment_account_name: account?.account_name ?? null,
-      payment_expires_at: account?.expires_at ?? null,
-    })
-    .eq('id', orderId)
+  // ---- how to pay ---------------------------------------------------------
+  // No gateway: the shop's own account, with the order number as the transfer
+  // description, and the owner marking it paid at /admin. `manual` is written
+  // down so the desk can tell a transfer nobody has confirmed yet from one a
+  // gateway confirmed by itself.
+  await admin.from('orders').update({ payment_channel: 'manual' }).eq('id', orderId)
 
   // ---- tell the customer how to pay --------------------------------------
   // The bank details only ever lived in the tab that placed the order. Close
   // it and a transfer customer had nothing to send money against. This is the
   // same details in an email, with the link back to the order page.
-  if (payment !== 'card') {
-    await tellCustomer({
-      orderNumber,
-      customerEmail: email,
-      method,
-      caps: priced.map((line) => ({
-        name: line.product.name,
-        qty: line.qty,
-        lineTotal: Math.round(Number(line.product.price_ngn)) * line.qty,
-      })),
-      total,
-      holdsUntil: expiresAt,
-      bank: {
-        bank_name: account?.bank_name ?? settings.bank_name ?? '',
-        account_number: account?.account_number ?? settings.bank_account_number ?? '',
-        account_name: account?.account_name ?? settings.bank_account_name ?? '',
-      },
-      orderUrl: `${originOf(request)}/order/${orderNumber}`,
-      whatsapp: settings.whatsapp ?? null,
-    })
-  }
+  await tellCustomer({
+    orderNumber,
+    customerEmail: email,
+    method,
+    caps: priced.map((line) => ({
+      name: line.product.name,
+      qty: line.qty,
+      lineTotal: Math.round(Number(line.product.price_ngn)) * line.qty,
+    })),
+    total,
+    holdsUntil: expiresAt,
+    bank: {
+      bank_name: settings.bank_name ?? '',
+      account_number: settings.bank_account_number ?? '',
+      account_name: settings.bank_account_name ?? '',
+    },
+    orderUrl: `${originOf(request)}/order/${orderNumber}`,
+    whatsapp: settings.whatsapp ?? null,
+  })
 
   return json(
     {
@@ -553,17 +470,14 @@ export default async function handler(request: Request): Promise<Response> {
           image: line.product.images?.[0] ?? null,
         })),
         payment: {
-          method: payment,
-          channel,
+          method: 'transfer',
+          channel: 'manual',
           reference,
-          authorization_url: authorizationUrl,
-          account,
-          test_mode: !livePaystack,
         },
         bank: {
-          bank_name: account?.bank_name ?? settings.bank_name ?? '',
-          account_number: account?.account_number ?? settings.bank_account_number ?? '',
-          account_name: account?.account_name ?? settings.bank_account_name ?? '',
+          bank_name: settings.bank_name ?? '',
+          account_number: settings.bank_account_number ?? '',
+          account_name: settings.bank_account_name ?? '',
         },
         whatsapp: settings.whatsapp ?? null,
       },
@@ -671,14 +585,13 @@ async function alertOwner(order: {
   state: string | null
   caps: { name: string; qty: number; lineTotal: number }[]
   total: number
-  payment: PaymentChoice
 }): Promise<void> {
   const caps = order.caps
     .map((cap) => `${cap.qty} \u00d7 ${cap.name} \u2014 ${money(cap.lineTotal)}`)
     .join('\n')
   const where =
     order.method === 'pickup' ? 'Pickup in Lagos' : `Delivery to ${order.state ?? 'Nigeria'}`
-  const how = order.payment === 'card' ? 'Card (Paystack)' : 'Bank transfer'
+  const how = 'Bank transfer'
 
   const ok = await sendMail(
     {
@@ -704,7 +617,7 @@ async function alertOwner(order: {
       html: wrapHtml(
         'New order',
         `<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:rgba(242,242,240,0.75);">
-          ${escapeHtml(order.orderNumber)} was just placed${order.payment === 'card' ? '' : ' and is waiting for its transfer'}.
+          ${escapeHtml(order.orderNumber)} was just placed and is waiting for its transfer.
         </p>
         <ul style="margin:0 0 20px;padding-left:18px;font-size:14px;line-height:1.8;color:rgba(242,242,240,0.8);">
           ${order.caps
@@ -731,9 +644,8 @@ async function alertOwner(order: {
 /**
  * The buyer's own copy of "here is how to pay".
  *
- * Sent for bank transfer, which is every order this shop takes right now. A
- * card order is skipped: Paystack's page is the payment screen and it mails its
- * own receipt. A failed mail never costs the order — it is only a reminder.
+ * Sent for every order, because every order in this shop is a bank transfer.
+ * A failed mail never costs the order — it is only a reminder.
  */
 async function tellCustomer(order: {
   orderNumber: string

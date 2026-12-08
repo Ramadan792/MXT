@@ -33,14 +33,15 @@ export type OrderStatus =
 
 export type DeliveryMethod = 'delivery' | 'pickup'
 
-/** Only bank transfer at launch; Paystack can be added later. */
-export type PaymentMethod = 'bank_transfer' | 'paystack'
+/** Bank transfer is the only way this shop takes money. */
+export type PaymentMethod = 'bank_transfer'
 
 export type Product = {
   id: string
   slug: string
   name: string
   price_ngn: number
+  compare_at_price_ngn: number | null
   stock: number
   drop_name: string
   drop_type: DropType
@@ -109,6 +110,7 @@ export type Database = {
           slug: string
           name: string
           price_ngn: number
+          compare_at_price_ngn?: number | null
           stock?: number
           drop_type?: DropType
           drop_name?: string
@@ -123,6 +125,7 @@ export type Database = {
           slug?: string
           name?: string
           price_ngn?: number
+          compare_at_price_ngn?: number | null
           stock?: number
           drop_type?: DropType
           drop_name?: string

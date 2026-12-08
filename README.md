@@ -23,7 +23,7 @@ currently at **Stage 2: the showroom wall**.
 | State      | Zustand (installed, first used in the cart)  |
 | Database   | Supabase (Postgres + RLS, Auth, Storage)     |
 | Server     | Netlify Functions (the only place secrets live) |
-| Payments   | Manual bank transfer now, Paystack later     |
+| Payments   | Bank transfer only, confirmed at /admin      |
 | Fonts      | Anton (headings), Inter (body)               |
 
 ## Design tokens
@@ -150,9 +150,9 @@ supabase db push          # runs any migration not yet applied
    Function. The browser may say *what* it wants to buy, never what it costs.
 2. **Money is stored as whole naira** (`integer`). ₦15,000 is `15000`. No
    floats, no kobo, no currency strings in the database.
-3. **No card data ever touches our code.** At launch customers transfer to the
-   bank account and the owner confirms. When Paystack arrives, hosted checkout
-   means the card number goes to Paystack, never to us.
+3. **No card data ever touches our code, because no card is ever taken.** There
+   is no payment gateway in this app: customers transfer to the shop's bank
+   account, and the owner confirms at /admin, which is what sends the receipt.
 4. **Secrets only on the server.** Service role key and any future payment
    secret live in Netlify env vars, read by functions, never by components.
 5. **The pickup address is not public.** It lives in `settings` with
