@@ -10,7 +10,18 @@
  */
 import { useEffect } from 'react'
 
-const SITE_ORIGIN = 'https://mxt-store.netlify.app'
+/**
+ * Where the canonical, og:url and image URLs point.
+ *
+ * Netlify's own `URL` variable is only available at build time and inside
+ * functions, never in the browser bundle, so the production address is handed
+ * to the client as VITE_SITE_URL. Moving the site — a new Netlify account, a
+ * domain, a different host — is that one variable, not a code change.
+ */
+const SITE_ORIGIN = (import.meta.env.VITE_SITE_URL || 'https://mxt-store.netlify.app').replace(
+  /\/+$/,
+  '',
+)
 const DEFAULT_IMAGE = `${SITE_ORIGIN}/hero.jpg`
 const DEFAULT_TITLE = 'MXT — Caps from Lagos'
 
