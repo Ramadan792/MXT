@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { registerMusicStarter } from '../lib/musicPlayback'
 
 /**
  * The shop's music.
@@ -85,14 +86,16 @@ export default function MusicPlayer() {
       void start()
     }
 
+    // Not `once`: if the browser still blocks the first try (low power mode,
+    // a slow download), the next tap gets another attempt.
     const begin = () => {
       if (cancelled) return
       audio.muted = false
-      void start()
+      if (audio.paused) void start()
     }
-    window.addEventListener('pointerdown', begin, { once: true })
-    window.addEventListener('keydown', begin, { once: true })
-    window.addEventListener('touchstart', begin, { once: true })
+    window.addEventListener('pointerdown', begin)
+    window.addEventListener('keydown', begin)
+    window.addEventListener('touchstart', begin)
 
     return () => {
       cancelled = true
@@ -102,17 +105,43 @@ export default function MusicPlayer() {
     }
   }, [wanted, available, current])
 
+  /** Start (or resume) the sound and remember that it is wanted. */
+  const startSound = useCallback(() => {
+    const audio = audioRef.current
+    if (!audio) return
+    setWanted(true)
+    audio.muted = false
+    void audio
+      .play()
+      .then(() => setPlaying(true))
+      .catch(() => setPlaying(false))
+  }, [])
+
+  // Let the Shop button ask for sound directly, inside its own tap.
+  useEffect(() => {
+    registerMusicStarter(startSound)
+    return () => registerMusicStarter(null)
+  }, [startSound])
+
+  // Once the first screen has painted, buffer the first track in the
+  // background so a tap starts the song at once instead of waiting on the
+  // network. The page images get the connection first.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const audio = audioRef.current
+      if (!audio || !audio.paused || audio.preload === 'auto') return
+      audio.preload = 'auto'
+      audio.load()
+    }, 1200)
+    return () => window.clearTimeout(timer)
+  }, [])
+
   function toggle() {
     const audio = audioRef.current
     if (!audio) return
 
     if (audio.paused) {
-      setWanted(true)
-      audio.muted = false
-      void audio
-        .play()
-        .then(() => setPlaying(true))
-        .catch(() => setPlaying(false))
+      startSound()
     } else {
       setWanted(false)
       audio.pause()

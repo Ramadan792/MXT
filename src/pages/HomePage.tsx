@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { SITE_ORIGIN, usePageMeta } from '../lib/seo'
+import { startMusicNow } from '../lib/musicPlayback'
 
 const SLIDES = ['/home-male.jpg', '/home-female.jpg']
 
@@ -56,6 +57,10 @@ export default function HomePage() {
       <div className="relative z-10 flex max-w-sm flex-col items-center gap-7 px-6 text-center">
         <Link
           to="/shop"
+          // The tap itself starts the music, so the shop page opens with sound
+          // instead of waiting for a later gesture.
+          onPointerDown={startMusicNow}
+          onClick={startMusicNow}
           className="rounded-md border border-mxt-white/80 px-8 py-3 text-sm text-mxt-white transition-colors hover:bg-mxt-white hover:text-mxt-black"
         >
           Shop
