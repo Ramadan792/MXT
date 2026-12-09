@@ -4,16 +4,17 @@ import { useEffect, useRef, useState } from 'react'
  * The shop's music.
  *
  * A small playlist of tracks, played in order and looped, with a mute button
- * that remembers the choice. Browsers block audible autoplay, so playback
- * starts muted on load and becomes audible on the visitor's first interaction.
+ * that remembers the choice. Browsers block audible autoplay, so the first
+ * track only starts after the visitor touches or clicks the page. Waiting for
+ * that gesture also keeps the 3 MB files off the first page load, which is what
+ * made the song slow and choppy on a phone.
  *
- * Drop songs into `public/music/` and list them in TRACKS (or change the
+ * Drop songs into `public/music/` and list them in TRACK_NAMES (or change the
  * list). If none of the files are there the button never appears — a missing
  * track is silent, not a broken control.
  */
 const TRACK_NAMES = [
   'Scottyolorin-GLACIER-GIRL-feat-DaveTheOracle-Kobilou.mp3',
-  'Scottyolorin_-_ROCKSTAR_RANGE_ROVER-9jastarsmusic.com.ng.mp3',
   'Super Power [FHTIkJJeGfY].mp3',
   'Zaylevelten-Guap-Up.mp3',
 ]
@@ -49,8 +50,8 @@ export default function MusicPlayer() {
     }
   }, [wanted])
 
-  // Play (or stop) whenever the choice or track changes. Start muted so the
-  // browser allows autoplay on load; unmute happens on the first interaction.
+  // Play (or stop) whenever the choice or track changes. The first play waits
+  // for a real interaction, because an unmuted autoplay would be blocked.
   useEffect(() => {
     const audio = audioRef.current
     if (!audio || !available) return
@@ -64,38 +65,40 @@ export default function MusicPlayer() {
     }
 
     let cancelled = false
-    audio.muted = true
 
     const start = async () => {
-      audio.volume = VOLUME
-      audio.muted = true
+      if (cancelled) return
       try {
         await audio.play()
-        if (cancelled) return
-        setPlaying(true)
+        if (!cancelled) setPlaying(true)
       } catch {
-        if (cancelled) return
-        setPlaying(false)
+        if (!cancelled) setPlaying(false)
       }
     }
 
-    start()
-
-    // Unmute on the first real interaction with the page.
-    const unmute = () => {
-      if (cancelled || !wanted) return
-      audio.muted = false
-      void audio.play().then(() => setPlaying(true)).catch(() => {})
+    // If the browser already allows playback (for example after the visitor
+    // used the sound button before), start now. Otherwise the first gesture
+    // below starts it.
+    if (!audio.paused) {
+      setPlaying(true)
+    } else if (navigator.userActivation?.hasBeenActive) {
+      void start()
     }
-    window.addEventListener('pointerdown', unmute, { once: true })
-    window.addEventListener('keydown', unmute, { once: true })
-    window.addEventListener('touchstart', unmute, { once: true })
+
+    const begin = () => {
+      if (cancelled) return
+      audio.muted = false
+      void start()
+    }
+    window.addEventListener('pointerdown', begin, { once: true })
+    window.addEventListener('keydown', begin, { once: true })
+    window.addEventListener('touchstart', begin, { once: true })
 
     return () => {
       cancelled = true
-      window.removeEventListener('pointerdown', unmute)
-      window.removeEventListener('keydown', unmute)
-      window.removeEventListener('touchstart', unmute)
+      window.removeEventListener('pointerdown', begin)
+      window.removeEventListener('keydown', begin)
+      window.removeEventListener('touchstart', begin)
     }
   }, [wanted, available, current])
 
@@ -126,7 +129,8 @@ export default function MusicPlayer() {
       <audio
         ref={audioRef}
         src={TRACKS[current]}
-        preload="auto"
+        preload="metadata"
+        playsInline
         onLoadedMetadata={() => {
           errorCountRef.current = 0
           setLoaded(true)
