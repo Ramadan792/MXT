@@ -23,7 +23,6 @@ const FALLBACK_ORIGIN = 'https://mxt-cap-store.netlify.app'
 // `URL` is the site's primary production address; DEPLOY_PRIME_URL is a preview
 // deploy and must never end up in a canonical tag.
 const ORIGIN = (process.env.URL || FALLBACK_ORIGIN).replace(/\/+$/, '')
-const VERIFICATION = (process.env.GOOGLE_SITE_VERIFICATION ?? '').trim()
 
 /** Policy slugs must match src/lib/policies.ts. */
 const POLICIES = [
@@ -105,12 +104,15 @@ async function fetchJson(path, anonKey) {
 function head({ title, description, path, image, type = 'website', noindex = false, jsonLd }) {
   const url = `${ORIGIN}${path}`
   const picture = image ?? `${ORIGIN}/hero.jpg`
+  // Read at call time: the template (and with it the Search Console token) is
+  // loaded in main(), after this module body has run.
+  const verification = verificationToken()
 
   const tags = [
     `<title>${esc(title)}</title>`,
     description ? `<meta name="description" content="${esc(description)}">` : '',
     `<meta name="robots" content="${noindex ? 'noindex, nofollow' : 'index, follow'}">`,
-    VERIFICATION ? `<meta name="google-site-verification" content="${esc(VERIFICATION)}">` : '',
+    verification ? `<meta name="google-site-verification" content="${esc(verification)}">` : '',
     `<link rel="canonical" href="${esc(url)}">`,
     `<meta property="og:site_name" content="MXT">`,
     `<meta property="og:type" content="${type}">`,
@@ -183,6 +185,21 @@ async function emit(template, page) {
   await writeFile(target, markup, 'utf8')
 }
 
+/**
+ * The Google Search Console token. Netlify env wins, then the token already in
+ * index.html — the render() step strips that tag from the page body, so without
+ * this second source the tag would silently vanish from every built page and
+ * Search Console would say the site is not verified.
+ */
+function verificationToken() {
+  const fromEnv = (process.env.GOOGLE_SITE_VERIFICATION ?? '').trim()
+  if (fromEnv) return fromEnv
+  const fromHtml = /<meta\s+name="google-site-verification"\s+content="([^"]+)"/i.exec(templateHtml)
+  return fromHtml ? fromHtml[1].trim() : ''
+}
+
+let templateHtml = ''
+
 function storeSchema() {
   return {
     '@type': 'Store',
@@ -220,6 +237,7 @@ function breadcrumbs(trail) {
 
 async function main() {
   const template = await readFile(join(DIST, 'index.html'), 'utf8')
+  templateHtml = template
   await loadEnv()
 
   const anonKey = process.env.VITE_SUPABASE_ANON_KEY
